@@ -24,6 +24,11 @@ Die WebUI läuft im Container auf Port `8080` (mit Host-Netzwerk also direkt unt
   `.print_it/printer` gespeichert, sodass sie auch nach einem Neustart gilt.
 - `PRINTER_URI` bleibt ein optionaler Override und hat beim Start Vorrang vor der
   gespeicherten Auswahl.
+- Der Port ist über `WEBUI_PORT` frei wählbar (Standard `8080`). Wichtig: Einige
+  Ports sind in Browsern grundsätzlich gesperrt (`ERR_UNSAFE_PORT`), z. B. `6000`
+  (X11). Für eigene Ports daher z. B. `8080`, `8088`, `8090` oder `9000` nutzen.
+  Im Unraid-Template müssen bei einer Portänderung die WebUI-URL und `WEBUI_PORT`
+  auf denselben Port gesetzt werden.
 
 ## Druckererkennung
 
