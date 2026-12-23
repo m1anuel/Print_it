@@ -57,7 +57,8 @@ Die WebUI läuft im Container auf Port `8080` (mit Host-Netzwerk also direkt unt
 
 Vom iPhone aus den Share per SMB unter `smb://192.168.1.13/Print` öffnen und
 Dateien (z. B. PDFs) hineinkopieren. Print_it druckt sie und verschiebt sie in den
-Unterordner `printed/`.
+Unterordner `printed/`. Gedruckte Dateien erhalten dort für alle Les- und
+Schreibrechte (`666`), der Ordner `printed/` selbst `777`.
 
 ## Build & Veröffentlichung
 
