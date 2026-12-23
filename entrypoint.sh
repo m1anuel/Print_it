@@ -1,7 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 
-mkdir -p /run/cups /run/dbus /var/spool/cups /var/cache/cups /var/log/cups
+INBOX="${INBOX:-/inbox}"
+PRINTER_NAME="${PRINTER_NAME:-PrintInbox}"
+WEBUI_PORT="${WEBUI_PORT:-8080}"
+STATE_FILE="${PRINTER_STATE_FILE:-$INBOX/.print_it/printer}"
+
+export INBOX PRINTER_NAME WEBUI_PORT
+
+mkdir -p /run/cups /run/dbus /run/avahi-daemon /var/spool/cups /var/cache/cups /var/log/cups "$INBOX"
+
+# Remove stale PID/socket files left behind by a container restart
+rm -f /run/dbus/pid /run/dbus/system_bus_socket \
+      /run/avahi-daemon/pid /run/avahi-daemon/socket \
+      /run/cups/cupsd.pid /run/cups/cups.sock
 
 # D-Bus + Avahi for mDNS/DNS-SD printer discovery
 dbus-daemon --system --fork
@@ -31,8 +43,15 @@ discover_printer() {
     return 1
 }
 
+saved_uri=""
+if [ -r "$STATE_FILE" ]; then
+    saved_uri="$(head -n1 "$STATE_FILE" 2>/dev/null | tr -d '\r\n' || true)"
+fi
+
 if [ -n "${PRINTER_URI:-}" ]; then
     uri="$PRINTER_URI"
+elif [ -n "$saved_uri" ]; then
+    uri="$saved_uri"
 else
     uri="$(discover_printer)" || {
         echo "Print_it: kein IPP-Drucker per mDNS gefunden" >&2
@@ -46,5 +65,8 @@ lpadmin -p "$PRINTER_NAME" -E -v "$uri" -m everywhere \
 lpadmin -d "$PRINTER_NAME"
 cupsenable "$PRINTER_NAME" || true
 cupsaccept "$PRINTER_NAME" || true
+
+echo "Print_it: WebUI unter http://<Server-IP>:$WEBUI_PORT/"
+python3 /usr/local/bin/webui.py &
 
 exec /usr/local/bin/watcher.sh
