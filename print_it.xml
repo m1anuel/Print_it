@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Print_it</Name>
+  <Repository>ghcr.io/m1anuel/print_it:latest</Repository>
+  <Registry/>
+  <Network>host</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support/>
+  <Project>https://github.com/m1anuel/Print_it</Project>
+  <Overview>Überwacht den Share Print, findet den IPP-Drucker automatisch per mDNS und verschiebt erledigte Dateien nach printed/.</Overview>
+  <Category>Tools: Productivity:</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/m1anuel/Print_it/main/print_it.xml</TemplateURL>
+  <Icon/>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUSet/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Inbox share" Target="/inbox" Default="/mnt/user/Print" Mode="rw" Description="Share Print (Eingangsordner)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Print</Config>
+  <Config Name="Printer URI (optional)" Target="PRINTER_URI" Default="" Mode="" Description="Leer = automatische Druckererkennung per mDNS" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Printer Match (optional)" Target="PRINTER_MATCH" Default="" Mode="" Description="Nur Drucker mit diesem Namensteil verwenden, z.B. Brother" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Printer Name" Target="PRINTER_NAME" Default="PrintInbox" Mode="" Description="CUPS Queue-Name" Type="Variable" Display="always" Required="false" Mask="false">PrintInbox</Config>
+  <Config Name="Poll Interval" Target="POLL_INTERVAL" Default="5" Mode="" Description="Sekunden zwischen Scans" Type="Variable" Display="always" Required="false" Mask="false">5</Config>
+</Container>

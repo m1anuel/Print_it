@@ -1,0 +1,14 @@
+services:
+  print_it:
+    build: .
+    image: ghcr.io/m1anuel/print_it:latest
+    container_name: Print_it
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      PRINTER_URI: ""
+      PRINTER_MATCH: ""
+      PRINTER_NAME: "PrintInbox"
+      POLL_INTERVAL: "5"
+    volumes:
+      - /mnt/user/Print:/inbox
