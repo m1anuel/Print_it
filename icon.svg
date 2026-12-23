@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EEF2F7"/>
+    </linearGradient>
+    <linearGradient id="check" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34D399"/>
+      <stop offset="1" stop-color="#059669"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#062B3B" flood-opacity="0.28"/>
+    </filter>
+    <filter id="paperShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- App background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="104" cy="76" r="190" fill="#FFFFFF" opacity="0.10"/>
+  <circle cx="430" cy="470" r="170" fill="#0F172A" opacity="0.10"/>
+
+  <!-- Paper feeder (behind printer) -->
+  <g filter="url(#paperShadow)">
+    <rect x="166" y="82" width="180" height="160" rx="16" fill="#F1F5F9"/>
+    <rect x="196" y="112" width="120" height="10" rx="5" fill="#C3CEDD"/>
+    <rect x="196" y="136" width="88" height="10" rx="5" fill="#D4DDE8"/>
+  </g>
+
+  <!-- Printer body -->
+  <g filter="url(#shadow)">
+    <rect x="84" y="188" width="344" height="178" rx="38" fill="#FFFFFF"/>
+  </g>
+  <rect x="114" y="221" width="62" height="18" rx="9" fill="#DCE5EF"/>
+  <circle cx="382" cy="230" r="10" fill="#14B8A6"/>
+  <circle cx="382" cy="230" r="17" fill="#14B8A6" opacity="0.18"/>
+  <rect x="146" y="310" width="220" height="20" rx="10" fill="#0F172A" opacity="0.13"/>
+
+  <!-- Printed sheet with checkmark -->
+  <g filter="url(#paperShadow)">
+    <rect x="156" y="302" width="200" height="180" rx="18" fill="url(#paper)" stroke="#E2E8F0" stroke-width="2"/>
+    <circle cx="256" cy="392" r="40" fill="url(#check)"/>
+    <path d="M235 393 L251 409 L279 376" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

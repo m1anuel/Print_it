@@ -1,5 +1,7 @@
 # Print_it
 
+<img src="icon.png" alt="Print_it Icon" width="128">
+
 Überwacht den Share `Print` (`/mnt/user/Print` → `/inbox`), findet den IPP-Drucker
 automatisch per mDNS (Avahi/ippfind) und verschiebt erledigte Dateien nach `printed/`.
 

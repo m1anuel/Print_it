@@ -13,7 +13,7 @@
   <Category>Tools: Productivity:</Category>
   <WebUI/>
   <TemplateURL>https://raw.githubusercontent.com/m1anuel/Print_it/main/print_it.xml</TemplateURL>
-  <Icon/>
+  <Icon>https://raw.githubusercontent.com/m1anuel/Print_it/main/icon.png</Icon>
   <ExtraParams/>
   <PostArgs/>
   <CPUSet/>
