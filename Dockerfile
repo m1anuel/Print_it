@@ -1,0 +1,35 @@
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        cups \
+        cups-client \
+        cups-filters \
+        cups-ipp-utils \
+        ghostscript \
+        poppler-utils \
+        avahi-daemon \
+        avahi-utils \
+        dbus \
+        libnss-mdns \
+        python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && sed -i 's/^hosts:.*/hosts: files mdns4_minimal [NOTFOUND=return] dns/' /etc/nsswitch.conf
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY watcher.sh /usr/local/bin/watcher.sh
+COPY webui.py /usr/local/bin/webui.py
+COPY icon.svg /usr/local/bin/icon.svg
+RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/watcher.sh
+
+ENV PRINTER_URI=""
+ENV PRINTER_MATCH=""
+ENV PRINTER_NAME="PrintInbox"
+ENV INBOX="/inbox"
+ENV POLL_INTERVAL="5"
+ENV WEBUI_PORT="8080"
+
+VOLUME ["/inbox"]
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
