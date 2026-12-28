@@ -20,7 +20,7 @@ STATE_FILE = os.environ.get(
 STATE_DIR = os.path.dirname(STATE_FILE) or "."
 QUEUE_FILE = os.path.join(STATE_DIR, "queue")
 LABEL_FILE = os.path.join(STATE_DIR, "label")
-VERSION = os.environ.get("APP_VERSION", "1.5.0")
+VERSION = os.environ.get("APP_VERSION", "1.5.1")
 PRINTED_DIR = os.path.join(INBOX, "printed")
 
 
@@ -862,6 +862,13 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_bytes(200, fh.read(), "image/svg+xml")
             except OSError:
                 self.send_json(404, {"error": "Icon nicht gefunden"})
+        elif path == "/preview.jpg":
+            preview_path = os.path.join(STATE_DIR, "preview.jpg")
+            try:
+                with open(preview_path, "rb") as fh:
+                    self.send_bytes(200, fh.read(), "image/jpeg")
+            except OSError:
+                self.send_json(404, {"error": "Kein Vorschaubild vorhanden"})
         elif path == "/api/status":
             self.send_json(200, status_dict())
         elif path == "/api/printed":

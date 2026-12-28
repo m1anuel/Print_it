@@ -37,7 +37,7 @@ ENV MQTT_TOPIC="print_it/status"
 ENV MQTT_PREVIEW_TOPIC="print_it/preview"
 ENV MQTT_DISCOVERY_PREFIX="homeassistant"
 ENV PRINTED_RETENTION_DAYS="7"
-ENV APP_VERSION="1.5.0"
+ENV APP_VERSION="1.5.1"
 
 VOLUME ["/inbox"]
 

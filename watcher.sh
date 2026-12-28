@@ -20,7 +20,8 @@ MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 MQTT_TOPIC="${MQTT_TOPIC:-print_it/status}"
 MQTT_PREVIEW_TOPIC="${MQTT_PREVIEW_TOPIC:-print_it/preview}"
 MQTT_DISCOVERY_PREFIX="${MQTT_DISCOVERY_PREFIX-homeassistant}"
-APP_VERSION="${APP_VERSION:-1.5.0}"
+APP_VERSION="${APP_VERSION:-1.5.1}"
+PREVIEW_FILE="$INBOX/.print_it/preview.jpg"
 
 mkdir -p "$PRINTED_DIR"
 chmod 777 "$PRINTED_DIR" 2>/dev/null || true
@@ -113,6 +114,12 @@ PY
         rm -rf "$work"
         log "kein Vorschaubild erzeugbar: $(basename "$src")"
         return 0
+    fi
+    # Keep a copy for the WebUI endpoint /preview.jpg (token-free URL for iOS attachments).
+    mkdir -p "$(dirname "$PREVIEW_FILE")" 2>/dev/null || true
+    if cp "$img" "$PREVIEW_FILE.tmp" 2>/dev/null; then
+        chmod 644 "$PREVIEW_FILE.tmp" 2>/dev/null || true
+        mv "$PREVIEW_FILE.tmp" "$PREVIEW_FILE" 2>/dev/null || true
     fi
     local args=(-h "$MQTT_HOST" -p "$MQTT_PORT" -t "$MQTT_PREVIEW_TOPIC" -q 1 -r -f "$img")
     if [ -n "$MQTT_USERNAME" ]; then

@@ -27,7 +27,8 @@ automation:
           detail: "{{ trigger.payload_json.detail | default('') }}"
           title: "{% if event == 'printed' %}🖨️ Druck fertig{% elif event == 'failed' %}🖨️ Druck fehlgeschlagen{% else %}🖨️ Druckstatus unklar{% endif %}"
           message: "{% if event == 'printed' %}{{ filename }} wurde erfolgreich gedruckt.{% elif event == 'failed' %}{{ filename }} konnte nicht gedruckt werden.{% if detail %} Grund: {{ detail }}{% endif %}{% elif event == 'timeout' %}{{ filename }}: Der Druckauftrag ist noch nicht fertig bestätigt.{% else %}{{ filename }}: Der Druckstatus konnte nicht ermittelt werden.{% endif %}"
-          push_data: "{% set base = 'http://192.168.1.15:8123' %}{% set pic = state_attr('image.print_it_vorschau', 'entity_picture') %}{{ {'group': 'print_it', 'tag': 'print_it_status', 'attachment': {'url': base ~ pic, 'content-type': 'image/jpeg'}} if event == 'printed' and pic else {'group': 'print_it', 'tag': 'print_it_status'} }}"
+          preview_url: "http://192.168.1.13:3002/preview.jpg"
+          push_data: "{{ {'group': 'print_it', 'tag': 'print_it_status', 'attachment': {'url': preview_url, 'content-type': 'jpeg'}} if event == 'printed' else {'group': 'print_it', 'tag': 'print_it_status'} }}"
       - action: notify.mobile_app_manuels_iphone
         data:
           title: "{{ title }}"

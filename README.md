@@ -81,8 +81,11 @@ MQTT devices with the sensors `Druckstatus` and `Letzter Druck` and the image en
 For every accepted print job Print_it renders a JPEG preview of the first page (via CUPS filters +
 `pdftoppm`, with Pillow as fallback for image files) and publishes it retained to `MQTT_PREVIEW_TOPIC`
 (default `print_it/preview`). Home Assistant's `image.print_it_vorschau` entity receives the bytes
-directly over MQTT, and the bundled notification automation attaches the current preview to the
-"🖨️ Druck fertig" push notification when the image is available.
+directly over MQTT. A copy is also kept at `.print_it/preview.jpg` and served by the web UI at
+`http://<host>:<web-port>/preview.jpg` (no token, no query string); the bundled notification
+automation attaches that URL to the "🖨️ Druck fertig" push notification. The iOS companion app fails
+to load relative attachment URLs with a query string (such as HA image-proxy tokens), so a plain
+URL is used for the push attachment.
 
 A ready-to-use Home Assistant package (MQTT trigger + iPhone push via the Home Assistant companion app) is in
 [`homeassistant/print_it.yaml`](homeassistant/print_it.yaml). Replace the notify target
