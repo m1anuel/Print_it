@@ -24,8 +24,6 @@ COPY webui.py /usr/local/bin/webui.py
 COPY icon.svg /usr/local/bin/icon.svg
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/watcher.sh
 
-ENV PRINTER_URI=""
-ENV PRINTER_MATCH=""
 ENV PRINTER_NAME="PrintInbox"
 ENV INBOX="/inbox"
 ENV POLL_INTERVAL="5"

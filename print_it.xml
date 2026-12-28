@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support/>
   <Project>https://github.com/m1anuel/Print_it</Project>
-  <Overview>Überwacht den Share Print, findet den IPP-Drucker automatisch per mDNS, bietet eine WebUI zur Druckerauswahl und verschiebt erledigte Dateien nach printed/.</Overview>
+  <Overview>Überwacht den Share Print, findet IPP-Drucker automatisch per mDNS, bietet eine WebUI zur Druckerauswahl (bei mehreren gefundenen Druckern) und verschiebt erledigte Dateien nach printed/.</Overview>
   <Category>Tools: Productivity:</Category>
   <WebUI>http://[IP]:8080/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/m1anuel/Print_it/main/print_it.xml</TemplateURL>
@@ -22,8 +22,6 @@
   <DonateLink/>
   <Requires/>
   <Config Name="Inbox share" Target="/inbox" Default="/mnt/user/Print" Mode="rw" Description="Share Print (Eingangsordner)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Print</Config>
-  <Config Name="Printer URI (optional)" Target="PRINTER_URI" Default="" Mode="" Description="Leer = automatische Druckererkennung per mDNS" Type="Variable" Display="always" Required="false" Mask="false"></Config>
-  <Config Name="Printer Match (optional)" Target="PRINTER_MATCH" Default="" Mode="" Description="Nur Drucker mit diesem Namensteil verwenden, z.B. Brother" Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Printer Name" Target="PRINTER_NAME" Default="PrintInbox" Mode="" Description="CUPS Queue-Name" Type="Variable" Display="always" Required="false" Mask="false">PrintInbox</Config>
   <Config Name="Poll Interval" Target="POLL_INTERVAL" Default="5" Mode="" Description="Sekunden zwischen Scans" Type="Variable" Display="always" Required="false" Mask="false">5</Config>
   <Config Name="WebUI Port" Target="WEBUI_PORT" Default="8080" Mode="" Description="Port der WebUI (frei wählbar, z.B. 8080, 8088, 8090, 9000; keine Browser-gesperrten Ports wie 6000 verwenden). Bei Änderung im Unraid-Template auch die WebUI-URL auf denselben Port anpassen." Type="Variable" Display="always" Required="false" Mask="false">8080</Config>

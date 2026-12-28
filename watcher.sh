@@ -170,7 +170,21 @@ wait_for_job() {
     fi
 }
 
+waiting_for_printer=0
 while true; do
+    if ! lpstat -p "$PRINTER_NAME" >/dev/null 2>&1; then
+        if [ "$waiting_for_printer" -eq 0 ]; then
+            log "kein Drucker ausgewählt – warte auf Auswahl in der WebUI"
+            waiting_for_printer=1
+        fi
+        sleep "$POLL_INTERVAL"
+        continue
+    fi
+    if [ "$waiting_for_printer" -eq 1 ]; then
+        log "Drucker $PRINTER_NAME ist konfiguriert"
+        waiting_for_printer=0
+    fi
+
     shopt -s nullglob
     for file in "$INBOX"/*; do
         [ -f "$file" ] || continue

@@ -7,18 +7,20 @@ inside the inbox directory.
 ## Behavior
 
 - Monitors the mounted inbox directory at a configurable poll interval.
-- Discovers IPP printers on the local network via mDNS. A printer can also be set explicitly or
-  chosen by a name or address substring.
-- The web UI shows the active printer, the source of the selection, and print queue status.
-  Printer choices are saved inside the inbox directory so they survive restarts.
+- Discovers IPP printers on the local network via mDNS (Avahi and ippfind).
+- On first start, a saved printer choice is restored. Without one, a single discovered printer is
+  selected automatically. If several printers are found, pick the desired one in the web UI; with
+  no printer found the container still starts and waits for a selection. Incoming files stay in the
+  inbox until a printer is configured.
+- The web UI shows the active printer, the source of the selection, print queue status, and the
+  list of discovered printers. Selecting a printer takes effect immediately and is saved inside the
+  inbox directory so it survives restarts.
 - Host networking is required so local service discovery works.
 
 ## Configuration
 
 | Option | Default | Purpose |
 |---|---|---|
-| `PRINTER_URI` | empty | Optional fixed printer address; overrides discovery |
-| `PRINTER_MATCH` | empty | Optional substring filter for choosing among discovered printers |
 | `PRINTER_NAME` | queue name | Print queue identifier |
 | `INBOX` | inbox mount | Directory watched for incoming files |
 | `POLL_INTERVAL` | 5 | Seconds between scans |
@@ -75,6 +77,8 @@ A ready-to-use Home Assistant package (MQTT trigger + iPhone push via the Home A
 - Run with host networking enabled.
 - Completed files are moved into a completed subfolder and permissions are opened so files can be
   managed by other services on the host.
+- The selected printer URI is stored in `.print_it/printer` inside the inbox directory; delete that
+  file to trigger a fresh automatic selection on the next start.
 - Deployment templates and a helper script are included in this repository. The helper script
   pulls the image, installs the deployment template when a supported template directory is
   present, and starts the container with host networking; replace image names, hosts, ports, and

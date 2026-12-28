@@ -6,8 +6,6 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      PRINTER_URI: ""
-      PRINTER_MATCH: ""
       PRINTER_NAME: "PrintInbox"
       POLL_INTERVAL: "5"
       WEBUI_PORT: "8080"

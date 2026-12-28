@@ -17,8 +17,6 @@ STATE_FILE = os.environ.get(
     "PRINTER_STATE_FILE", os.path.join(INBOX, ".print_it", "printer")
 )
 WEBUI_PORT = int(os.environ.get("WEBUI_PORT", "8080") or 8080)
-PRINTER_URI_ENV = os.environ.get("PRINTER_URI", "").strip()
-PRINTER_MATCH = os.environ.get("PRINTER_MATCH", "").strip()
 ICON_PATH = os.environ.get(
     "ICON_PATH",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.svg"),
@@ -88,10 +86,8 @@ def uri_key(uri):
 
 def source_label(uri):
     saved = read_saved_uri()
-    if PRINTER_URI_ENV and uri == PRINTER_URI_ENV:
-        return "PRINTER_URI (Override)"
     if saved and uri == saved:
-        return "WebUI-Auswahl (gespeichert)"
+        return "Auswahl gespeichert"
     if uri:
         return "automatisch erkannt"
     return "nicht konfiguriert"
@@ -114,8 +110,6 @@ def status_dict():
         "current_uri": uri,
         "current_source": source_label(uri),
         "queue_status": queue_status(),
-        "printer_uri_env": PRINTER_URI_ENV,
-        "printer_match": PRINTER_MATCH,
     }
 
 
@@ -203,13 +197,6 @@ def parse_ippfind(raw):
     return printers
 
 
-def matches_filter(printer):
-    if not PRINTER_MATCH:
-        return False
-    haystack = f"{printer.get('name', '')} {printer.get('uri', '')}".lower()
-    return PRINTER_MATCH.lower() in haystack
-
-
 _DISCOVERY_LOCK = threading.Lock()
 _DISCOVERY_CACHE = {"time": 0.0, "data": None}
 _DISCOVERY_TTL = 4.0
@@ -245,7 +232,6 @@ def discover_printers(refresh=False):
         printers = list(found.values())
         printers.sort(
             key=lambda p: (
-                not matches_filter(p),
                 (p.get("name") or "").lower(),
                 p.get("uri", ""),
             )
@@ -325,6 +311,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   .card h2 { margin: 0 0 14px; font-size: 16px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
   .current-uri { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; word-break: break-all; font-weight: 600; margin-bottom: 10px; }
+  .current-uri.unset { font-family: inherit; color: var(--muted); font-size: 17px; }
   .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
   .badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eff6ff; color: #1d4ed8; }
   .badge.green { background: #ecfdf5; color: #047857; }
@@ -333,6 +320,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .note { font-size: 13px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 10px 12px; margin-top: 12px; }
   .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
   .toolbar h2 { margin: 0; }
+  .toolbar-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   button {
     font: inherit; cursor: pointer; border: 0; border-radius: 10px; padding: 10px 16px;
     font-weight: 600; font-size: 14px; transition: .15s ease;
@@ -344,14 +332,22 @@ INDEX_HTML = r"""<!DOCTYPE html>
   button:disabled { opacity: .55; cursor: default; filter: none; }
   .printer-list { display: flex; flex-direction: column; gap: 10px; }
   .printer {
-    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    display: flex; align-items: center; gap: 14px;
     border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: #fff;
   }
-  .printer.active { border-color: #a7f3d0; background: #f0fdfa; }
-  .printer-main { min-width: 0; }
+  .printer.active { border-color: #6ee7b7; background: #f0fdfa; box-shadow: inset 0 0 0 1px #a7f3d0; }
+  .printer-icon {
+    flex-shrink: 0; width: 42px; height: 42px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    background: #f1f5f9; color: var(--muted);
+  }
+  .printer.active .printer-icon { background: #d1fae5; color: #047857; }
+  .printer-main { flex: 1; min-width: 0; }
   .printer-name { font-weight: 700; font-size: 15px; margin-bottom: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .printer-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
   .printer-uri { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); word-break: break-all; }
   .printer-actions { flex-shrink: 0; }
+  .printer-actions button.done, .printer-actions button.done:disabled { opacity: 1; background: #d1fae5; color: #047857; }
   .empty { text-align: center; color: var(--muted); padding: 22px 8px; font-size: 14px; }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #cbd5e1; border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -359,7 +355,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   .toast.error { background: #b91c1c; }
   @media (max-width: 560px) {
-    .printer { align-items: flex-start; flex-direction: column; }
+    .printer { align-items: flex-start; flex-wrap: wrap; }
+    .printer-main { flex: 1 1 170px; }
     .printer-actions { width: 100%; }
     .printer-actions button { width: 100%; }
   }
@@ -380,18 +377,20 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <div id="currentUri" class="current-uri">Lade …</div>
     <div class="badges">
       <span id="sourceBadge" class="badge gray">–</span>
-      <span id="queueBadge" class="badge green">CUPS-Queue</span>
+      <span id="queueBadge" class="badge gray">CUPS-Queue</span>
     </div>
     <pre id="queueStatus" class="queue">Lade Status …</pre>
-    <div id="envNote" class="note" hidden></div>
   </section>
 
   <section class="card">
     <div class="toolbar">
-      <h2>Gefundene Drucker (mDNS)</h2>
-      <button id="refreshBtn" class="secondary">Neu suchen</button>
+      <div class="toolbar-title">
+        <h2>Drucker auswählen</h2>
+        <span id="printerCount" class="badge gray" hidden></span>
+      </div>
+      <button id="refreshBtn" type="button" class="secondary">Neu suchen</button>
     </div>
-    <div id="matchNote" class="note" hidden></div>
+    <div id="pickNote" class="note" hidden></div>
     <div id="printers" class="printer-list">
       <div class="empty"><span class="spinner"></span>Suche Drucker im Netz …</div>
     </div>
@@ -425,49 +424,99 @@ async function api(url, options = {}) {
   return data;
 }
 
+let printerState = { printers: [], currentUri: "" };
+let printersLoaded = false;
+
+function uriKey(uri) {
+  try {
+    const u = new URL(uri);
+    const host = (u.hostname || "").toLowerCase();
+    const port = u.port || "631";
+    const path = (u.pathname || "/ipp/print").replace(/\/+$/, "") || "/ipp/print";
+    return (u.protocol + "//" + host + ":" + port + path).toLowerCase();
+  } catch (_) {
+    return String(uri || "").trim().toLowerCase().replace(/\/+$/, "");
+  }
+}
+
+function applyStatus(s) {
+  printerState.currentUri = s.current_uri || "";
+  const current = $("#currentUri");
+  current.textContent = s.current_uri || "Noch kein Drucker ausgewählt";
+  current.classList.toggle("unset", !s.current_uri);
+  const source = $("#sourceBadge");
+  source.textContent = s.current_source || "unbekannt";
+  source.className = "badge " + (s.current_uri ? "green" : "gray");
+  $("#queueBadge").className = "badge " + (s.current_uri ? "green" : "gray");
+  $("#queueStatus").textContent = s.queue_status || "";
+  if (printersLoaded) {
+    const activeKey = s.current_uri ? uriKey(s.current_uri) : "";
+    printerState.printers = printerState.printers.map((p) => ({
+      ...p, current: !!activeKey && uriKey(p.uri) === activeKey
+    }));
+    renderPrinters(printerState.printers, printerState.currentUri);
+  }
+}
+
 async function loadStatus() {
   try {
-    const s = await api("/api/status");
-    $("#currentUri").textContent = s.current_uri || "Kein Drucker konfiguriert";
-    $("#sourceBadge").textContent = s.current_source || "unbekannt";
-    $("#sourceBadge").className = "badge " + (s.current_uri ? "green" : "gray");
-    $("#queueStatus").textContent = s.queue_status || "";
-    const note = $("#envNote");
-    if (s.printer_uri_env) {
-      note.hidden = false;
-      note.textContent = "PRINTER_URI ist als Override gesetzt (" + s.printer_uri_env +
-        "). Eine Auswahl hier gilt sofort, wird beim Neustart aber vom Override überschrieben.";
-    } else {
-      note.hidden = true;
-    }
+    applyStatus(await api("/api/status"));
   } catch (err) {
     showToast("Status konnte nicht geladen werden: " + err.message, true);
   }
 }
 
-function renderPrinters(printers, match) {
+function renderPrinters(printers, currentUri) {
   const container = $("#printers");
-  const matchNote = $("#matchNote");
-  if (match) {
-    matchNote.hidden = false;
-    matchNote.textContent = "PRINTER_MATCH ist gesetzt: Treffer für „" + match + "“ werden zuerst angezeigt.";
-  } else {
-    matchNote.hidden = true;
-  }
-  if (!printers || !printers.length) {
-    container.innerHTML = '<div class="empty">Keine IPP-Drucker per mDNS gefunden.<br>Läuft Avahi und ist der Drucker im selben Netz?</div>';
+  const count = $("#printerCount");
+  const note = $("#pickNote");
+  printers = printers || [];
+  count.hidden = false;
+  count.textContent = printers.length === 1 ? "1 gefunden" : printers.length + " gefunden";
+  count.className = "badge " + (printers.length ? "green" : "gray");
+
+  const activeFound = printers.some((p) => p.current);
+  if (!printers.length) {
+    note.hidden = false;
+    note.textContent = currentUri
+      ? "Der aktuell verwendete Drucker wurde bei der Suche nicht gefunden. Läuft Avahi und ist der Drucker im selben Netz?"
+      : "Noch kein Drucker ausgewählt. Es wurden keine IPP-Drucker per mDNS gefunden – läuft Avahi und ist der Drucker im selben Netz?";
+    container.innerHTML = "";
     return;
   }
+  if (printers.length > 1) {
+    note.hidden = false;
+    note.textContent = activeFound
+      ? "Mehrere Drucker gefunden – du kannst den aktiven Drucker unten wechseln."
+      : "Mehrere Drucker gefunden – bitte den gewünschten Drucker unten auswählen.";
+  } else if (!activeFound) {
+    note.hidden = false;
+    note.textContent = currentUri
+      ? "Der aktuell verwendete Drucker wurde bei der Suche nicht gefunden. Du kannst den gefundenen Drucker unten auswählen."
+      : "Ein Drucker gefunden – bitte unten auswählen.";
+  } else {
+    note.hidden = true;
+    note.textContent = "";
+  }
+
+  const icon = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>';
   container.innerHTML = printers.map((p) => {
     const active = !!p.current;
+    const label = p.name || p.host || "Drucker";
+    const metaParts = [];
+    if (p.address) metaParts.push(p.address);
+    if (p.host && p.host !== p.address) metaParts.push(p.host);
+    const meta = metaParts.map(esc).join(" · ");
     const button = active
-      ? '<button class="secondary" disabled>Verwendet</button>'
-      : '<button class="primary select-btn" data-uri="' + esc(p.uri) + '">Auswählen</button>';
+      ? '<button class="secondary done" type="button" disabled>✓ Ausgewählt</button>'
+      : '<button class="primary select-btn" type="button" data-uri="' + esc(p.uri) + '" data-name="' + esc(label) + '">Auswählen</button>';
     return '<div class="printer' + (active ? " active" : "") + '">' +
+      '<div class="printer-icon" aria-hidden="true">' + icon + '</div>' +
       '<div class="printer-main">' +
-        '<div class="printer-name">' + esc(p.name || p.host || "Drucker") +
-          (active ? ' <span class="badge green">Aktiv</span>' : '') +
+        '<div class="printer-name">' + esc(label) +
+          (active ? '<span class="badge green">Aktiv</span>' : '') +
         '</div>' +
+        (meta ? '<div class="printer-meta">' + meta + '</div>' : '') +
         '<div class="printer-uri">' + esc(p.uri) + '</div>' +
       '</div>' +
       '<div class="printer-actions">' + button + '</div>' +
@@ -482,13 +531,21 @@ async function loadPrinters(refresh = false) {
   const container = $("#printers");
   const refreshBtn = $("#refreshBtn");
   if (refresh) {
+    $("#pickNote").hidden = true;
     container.innerHTML = '<div class="empty"><span class="spinner"></span>Suche Drucker im Netz …</div>';
     refreshBtn.disabled = true;
   }
   try {
     const data = await api("/api/printers" + (refresh ? "?refresh=1" : ""));
-    renderPrinters(data.printers, data.match);
+    printerState.currentUri = data.current_uri || printerState.currentUri || "";
+    const activeKey = printerState.currentUri ? uriKey(printerState.currentUri) : "";
+    printerState.printers = (data.printers || []).map((p) => ({
+      ...p, current: !!activeKey && uriKey(p.uri) === activeKey
+    }));
+    printersLoaded = true;
+    renderPrinters(printerState.printers, printerState.currentUri);
   } catch (err) {
+    $("#pickNote").hidden = true;
     container.innerHTML = '<div class="empty">Suche fehlgeschlagen: ' + esc(err.message) + '</div>';
     showToast("Suche fehlgeschlagen: " + err.message, true);
   } finally {
@@ -498,18 +555,18 @@ async function loadPrinters(refresh = false) {
 }
 
 async function selectPrinter(uri, button) {
+  const name = button.dataset.name || "";
   button.disabled = true;
   const oldText = button.textContent;
-  button.textContent = "Speichere …";
+  button.textContent = "Wird gesetzt …";
   try {
-    await api("/api/select", {
+    const s = await api("/api/select", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ uri })
     });
-    showToast("Drucker ausgewählt");
-    await loadStatus();
-    await loadPrinters(true);
+    applyStatus(s);
+    showToast(name ? "Drucker ausgewählt: " + name : "Drucker ausgewählt");
   } catch (err) {
     showToast("Auswahl fehlgeschlagen: " + err.message, true);
     button.disabled = false;
@@ -584,7 +641,6 @@ class Handler(BaseHTTPRequestHandler):
                     200,
                     {
                         "printers": printers,
-                        "match": PRINTER_MATCH,
                         "current_uri": active,
                     },
                 )

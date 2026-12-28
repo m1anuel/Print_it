@@ -26,21 +26,14 @@ for _ in $(seq 1 30); do
     sleep 0.5
 done
 
-discover_printer() {
-    local uri i
-    for i in $(seq 1 30); do
-        if [ -n "${PRINTER_MATCH:-}" ]; then
-            uri="$(timeout 8 ippfind -T 5 2>/dev/null | grep -i "$PRINTER_MATCH" | head -n1 || true)"
-        else
-            uri="$(timeout 8 ippfind -T 5 2>/dev/null | head -n1 || true)"
-        fi
-        if [ -n "$uri" ]; then
-            echo "$uri"
-            return 0
-        fi
-        sleep 2
-    done
-    return 1
+configure_printer() {
+    local uri="$1"
+    echo "Print_it: verwende Drucker $uri"
+    lpadmin -p "$PRINTER_NAME" -E -v "$uri" -m everywhere \
+        || lpadmin -p "$PRINTER_NAME" -E -v "$uri" -m raw
+    lpadmin -d "$PRINTER_NAME"
+    cupsenable "$PRINTER_NAME" || true
+    cupsaccept "$PRINTER_NAME" || true
 }
 
 saved_uri=""
@@ -48,23 +41,46 @@ if [ -r "$STATE_FILE" ]; then
     saved_uri="$(head -n1 "$STATE_FILE" 2>/dev/null | tr -d '\r\n' || true)"
 fi
 
-if [ -n "${PRINTER_URI:-}" ]; then
-    uri="$PRINTER_URI"
-elif [ -n "$saved_uri" ]; then
-    uri="$saved_uri"
+if [ -n "$saved_uri" ]; then
+    configure_printer "$saved_uri"
 else
-    uri="$(discover_printer)" || {
-        echo "Print_it: kein IPP-Drucker per mDNS gefunden" >&2
-        exit 1
-    }
-fi
+    # No saved choice yet: select automatically only when exactly one IPP printer is found.
+    # With zero or multiple printers the choice is made in the WebUI.
+    auto_result="$(python3 - <<'PY'
+import sys
 
-echo "Print_it: verwende Drucker $uri"
-lpadmin -p "$PRINTER_NAME" -E -v "$uri" -m everywhere \
-    || lpadmin -p "$PRINTER_NAME" -E -v "$uri" -m raw
-lpadmin -d "$PRINTER_NAME"
-cupsenable "$PRINTER_NAME" || true
-cupsaccept "$PRINTER_NAME" || true
+sys.path.insert(0, "/usr/local/bin")
+try:
+    import webui
+
+    printers = webui.discover_printers(refresh=True)
+    if len(printers) == 1:
+        uri = printers[0]["uri"]
+        ok, error = webui.apply_printer(uri)
+        print(f"selected:{uri}" if ok else f"error:{error}")
+    elif not printers:
+        print("none")
+    else:
+        print(f"multiple:{len(printers)}")
+except Exception as exc:  # noqa: BLE001
+    print(f"error:{exc}")
+PY
+)"
+    case "$auto_result" in
+        selected:*)
+            echo "Print_it: genau ein Drucker gefunden – automatisch ausgewählt (${auto_result#selected:})"
+            ;;
+        none)
+            echo "Print_it: kein IPP-Drucker gefunden – bitte in der WebUI auswählen"
+            ;;
+        multiple:*)
+            echo "Print_it: ${auto_result#multiple:} Drucker gefunden – bitte in der WebUI auswählen"
+            ;;
+        error:*)
+            echo "Print_it: automatische Druckerauswahl fehlgeschlagen: ${auto_result#error:}" >&2
+            ;;
+    esac
+fi
 
 echo "Print_it: WebUI unter http://<Server-IP>:$WEBUI_PORT/"
 python3 /usr/local/bin/webui.py &
