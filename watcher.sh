@@ -6,6 +6,8 @@ PRINTER_NAME="${PRINTER_NAME:-PrintInbox}"
 POLL_INTERVAL="${POLL_INTERVAL:-5}"
 PRINT_TIMEOUT="${PRINT_TIMEOUT:-600}"
 PRINTED_DIR="$INBOX/printed"
+QUEUE_FILE="${PRINTER_QUEUE_FILE:-$INBOX/.print_it/queue}"
+ACTIVE_QUEUE="$PRINTER_NAME"
 
 MQTT_HOST="${MQTT_HOST:-}"
 MQTT_PORT="${MQTT_PORT:-1883}"
@@ -40,6 +42,19 @@ log() {
     echo "Print_it: $*"
 }
 
+load_active_queue() {
+    # The WebUI saves the queue name derived from the selected printer; PRINTER_NAME is the fallback.
+    ACTIVE_QUEUE="$PRINTER_NAME"
+    if [ -r "$QUEUE_FILE" ]; then
+        local q
+        q="$(head -n1 "$QUEUE_FILE" 2>/dev/null | tr -d '\r\n' || true)"
+        if [ -n "$q" ]; then
+            ACTIVE_QUEUE="$q"
+        fi
+    fi
+    return 0
+}
+
 mqtt_publish() {
     local payload="$1"
     [ -n "$MQTT_HOST" ] || return 0
@@ -56,11 +71,11 @@ mqtt_publish() {
 }
 
 notify_event() {
-    # Usage: notify_event <event> <filename> <success:true|false> <detail> [job_id]
-    local event="$1" filename="$2" success="$3" detail="${4:-}" job_id="${5:-}"
+    # Usage: notify_event <event> <filename> <success:true|false> <detail> [job_id] [printer]
+    local event="$1" filename="$2" success="$3" detail="${4:-}" job_id="${5:-}" printer="${6:-$ACTIVE_QUEUE}"
     [ -n "$MQTT_HOST" ] || return 0
     local payload
-    payload="$(python3 - "$event" "$filename" "$success" "$detail" "$job_id" "$PRINTER_NAME" <<'PY'
+    payload="$(python3 - "$event" "$filename" "$success" "$detail" "$job_id" "$printer" <<'PY'
 import datetime
 import json
 import sys
@@ -89,19 +104,19 @@ PY
 }
 
 wait_for_job() {
-    # Usage: wait_for_job <cups-job-name> <filename> [job_id]
-    local job_name="$1" filename="$2" job_id="${3:-}"
+    # Usage: wait_for_job <cups-job-name> <filename> [job_id] [queue]
+    local job_name="$1" filename="$2" job_id="${3:-}" queue="${4:-$ACTIVE_QUEUE}"
     local job_re="^${job_name}[[:space:]]"
     local deadline=$(( $(date +%s) + PRINT_TIMEOUT ))
     local active=""
     while :; do
-        active="$(lpstat -W not-completed -o "$PRINTER_NAME" 2>/dev/null || true)"
+        active="$(lpstat -W not-completed -o "$queue" 2>/dev/null || true)"
         if ! printf '%s\n' "$active" | grep -Eq "$job_re"; then
             break
         fi
         if [ "$(date +%s)" -ge "$deadline" ]; then
             log "Zeitüberschreitung: $job_name ($filename) ist nach ${PRINT_TIMEOUT}s noch nicht fertig"
-            notify_event "timeout" "$filename" "false" "Druckauftrag nach ${PRINT_TIMEOUT}s noch nicht abgeschlossen" "$job_id"
+            notify_event "timeout" "$filename" "false" "Druckauftrag nach ${PRINT_TIMEOUT}s noch nicht abgeschlossen" "$job_id" "$queue"
             return 0
         fi
         sleep 2
@@ -110,7 +125,7 @@ wait_for_job() {
     # Ask CUPS directly for the final IPP job state. The lpstat "Alerts" text is not reliable:
     # a completed job can still carry a stale reason such as "processing-to-stop-point".
     local job_id_num="${job_id:-${job_name##*-}}"
-    local ipp_uri="ipp://localhost:631/printers/${PRINTER_NAME}"
+    local ipp_uri="ipp://localhost:631/printers/${queue}"
     local state="" reasons="" ipp_out="" attempt
     for attempt in 1 2 3 4 5; do
         ipp_out="$(ipptool -tv -d "job-id=${job_id_num}" "$ipp_uri" "$IPP_JOB_TEST" 2>/dev/null || true)"
@@ -125,12 +140,12 @@ wait_for_job() {
     case "$state" in
         completed)
             log "erfolgreich gedruckt: $filename ($job_name)"
-            notify_event "printed" "$filename" "true" "${reasons:-job-completed-successfully}" "$job_id_num"
+            notify_event "printed" "$filename" "true" "${reasons:-job-completed-successfully}" "$job_id_num" "$queue"
             return 0
             ;;
         canceled|aborted)
             log "Druck fehlgeschlagen: $filename ($job_name): Zustand $state${reasons:+ ($reasons)}" >&2
-            notify_event "failed" "$filename" "false" "Druckauftrag ${state}${reasons:+: $reasons}" "$job_id_num"
+            notify_event "failed" "$filename" "false" "Druckauftrag ${state}${reasons:+: $reasons}" "$job_id_num" "$queue"
             return 0
             ;;
     esac
@@ -138,7 +153,7 @@ wait_for_job() {
     # Fallback when the IPP query did not yield a final state (e.g. job already purged).
     local completed="" detail=""
     for attempt in 1 2 3; do
-        completed="$(lpstat -l -W completed -o "$PRINTER_NAME" 2>/dev/null || true)"
+        completed="$(lpstat -l -W completed -o "$queue" 2>/dev/null || true)"
         if printf '%s\n' "$completed" | awk -v job="$job_name" '$1 == job { found = 1 } END { exit !found }'; then
             break
         fi
@@ -158,21 +173,22 @@ wait_for_job() {
 
     if printf '%s\n' "$detail" | grep -q "job-completed-successfully"; then
         log "erfolgreich gedruckt: $filename ($job_name)"
-        notify_event "printed" "$filename" "true" "job-completed-successfully" "$job_id_num"
+        notify_event "printed" "$filename" "true" "job-completed-successfully" "$job_id_num" "$queue"
     elif printf '%s\n' "$completed" | awk -v job="$job_name" '$1 == job { found = 1 } END { exit !found }'; then
         local reason
         reason="$(printf '%s\n' "$detail" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
         log "Druck fehlgeschlagen: $filename ($job_name): ${reason:-unbekannter Grund}" >&2
-        notify_event "failed" "$filename" "false" "${reason:-Druckauftrag abgebrochen oder fehlgeschlagen}" "$job_id_num"
+        notify_event "failed" "$filename" "false" "${reason:-Druckauftrag abgebrochen oder fehlgeschlagen}" "$job_id_num" "$queue"
     else
         log "Druckstatus unklar: $filename ($job_name) nicht in der CUPS-Historie gefunden" >&2
-        notify_event "unknown" "$filename" "false" "Auftrag nicht in der CUPS-Historie gefunden" "$job_id_num"
+        notify_event "unknown" "$filename" "false" "Auftrag nicht in der CUPS-Historie gefunden" "$job_id_num" "$queue"
     fi
 }
 
 waiting_for_printer=0
 while true; do
-    if ! lpstat -p "$PRINTER_NAME" >/dev/null 2>&1; then
+    load_active_queue
+    if ! lpstat -p "$ACTIVE_QUEUE" >/dev/null 2>&1; then
         if [ "$waiting_for_printer" -eq 0 ]; then
             log "kein Drucker ausgewählt – warte auf Auswahl in der WebUI"
             waiting_for_printer=1
@@ -181,7 +197,7 @@ while true; do
         continue
     fi
     if [ "$waiting_for_printer" -eq 1 ]; then
-        log "Drucker $PRINTER_NAME ist konfiguriert"
+        log "Drucker $ACTIVE_QUEUE ist konfiguriert"
         waiting_for_printer=0
     fi
 
@@ -194,9 +210,10 @@ while true; do
             .*|*.tmp|*.part|*.crdownload|*~) continue ;;
         esac
 
-        log "drucke $name"
+        queue="$ACTIVE_QUEUE"
+        log "drucke $name ($queue)"
         lp_out=""
-        if lp_out="$(lp -d "$PRINTER_NAME" "$file" 2>&1)"; then
+        if lp_out="$(lp -d "$queue" "$file" 2>&1)"; then
             printf '%s\n' "$lp_out"
             unset 'LAST_FAILED[$name]' 2>/dev/null || true
             job_name="$(printf '%s\n' "$lp_out" | awk '/request id is /{ for (i = 1; i <= NF; i++) if ($i == "is") { print $(i + 1); exit } }')"
@@ -210,7 +227,7 @@ while true; do
                 log "verschoben nach printed/$(basename "$target")"
             fi
             if [ -n "$job_name" ]; then
-                wait_for_job "$job_name" "$name" "${job_name##*-}" &
+                wait_for_job "$job_name" "$name" "${job_name##*-}" "$queue" &
             else
                 log "Job-ID von lp nicht erkannt, Statusverfolgung übersprungen" >&2
             fi
@@ -220,7 +237,7 @@ while true; do
             fail_fp="$(stat -c '%s|%Y' "$file" 2>/dev/null || echo unknown)"
             if [ "${LAST_FAILED[$name]:-}" != "$fail_fp" ]; then
                 LAST_FAILED[$name]="$fail_fp"
-                notify_event "failed" "$name" "false" "${lp_out:-lp fehlgeschlagen}" ""
+                notify_event "failed" "$name" "false" "${lp_out:-lp fehlgeschlagen}" "" "$queue"
             fi
         fi
     done

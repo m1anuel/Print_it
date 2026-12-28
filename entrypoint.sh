@@ -5,6 +5,7 @@ INBOX="${INBOX:-/inbox}"
 PRINTER_NAME="${PRINTER_NAME:-PrintInbox}"
 WEBUI_PORT="${WEBUI_PORT:-8080}"
 STATE_FILE="${PRINTER_STATE_FILE:-$INBOX/.print_it/printer}"
+QUEUE_FILE="${PRINTER_QUEUE_FILE:-$(dirname "$STATE_FILE")/queue}"
 
 export INBOX PRINTER_NAME WEBUI_PORT
 
@@ -27,22 +28,28 @@ for _ in $(seq 1 30); do
 done
 
 configure_printer() {
-    local uri="$1"
-    echo "Print_it: verwende Drucker $uri"
-    lpadmin -p "$PRINTER_NAME" -E -v "$uri" -m everywhere \
-        || lpadmin -p "$PRINTER_NAME" -E -v "$uri" -m raw
-    lpadmin -d "$PRINTER_NAME"
-    cupsenable "$PRINTER_NAME" || true
-    cupsaccept "$PRINTER_NAME" || true
+    local queue="$1" uri="$2"
+    echo "Print_it: verwende Drucker $queue ($uri)"
+    lpadmin -p "$queue" -E -v "$uri" -m everywhere \
+        || lpadmin -p "$queue" -E -v "$uri" -m raw
+    lpadmin -d "$queue"
+    cupsenable "$queue" || true
+    cupsaccept "$queue" || true
 }
 
 saved_uri=""
 if [ -r "$STATE_FILE" ]; then
     saved_uri="$(head -n1 "$STATE_FILE" 2>/dev/null | tr -d '\r\n' || true)"
 fi
+saved_queue=""
+if [ -r "$QUEUE_FILE" ]; then
+    saved_queue="$(head -n1 "$QUEUE_FILE" 2>/dev/null | tr -d '\r\n' || true)"
+fi
 
 if [ -n "$saved_uri" ]; then
-    configure_printer "$saved_uri"
+    # Queue name is derived automatically from the selected printer; PRINTER_NAME is only
+    # the fallback for state saved by older versions without a queue file.
+    configure_printer "${saved_queue:-$PRINTER_NAME}" "$saved_uri"
 else
     # No saved choice yet: select automatically only when exactly one IPP printer is found.
     # With zero or multiple printers the choice is made in the WebUI.
@@ -56,8 +63,12 @@ try:
     printers = webui.discover_printers(refresh=True)
     if len(printers) == 1:
         uri = printers[0]["uri"]
-        ok, error = webui.apply_printer(uri)
-        print(f"selected:{uri}" if ok else f"error:{error}")
+        name = printers[0].get("name") or ""
+        ok, error = webui.apply_printer(uri, name)
+        if ok:
+            print(f"selected:{webui.read_saved_queue()}:{uri}")
+        else:
+            print(f"error:{error}")
     elif not printers:
         print("none")
     else:
@@ -68,7 +79,8 @@ PY
 )"
     case "$auto_result" in
         selected:*)
-            echo "Print_it: genau ein Drucker gefunden – automatisch ausgewählt (${auto_result#selected:})"
+            rest="${auto_result#selected:}"
+            echo "Print_it: genau ein Drucker gefunden – automatisch ausgewählt: ${rest%%:*} (${rest#*:})"
             ;;
         none)
             echo "Print_it: kein IPP-Drucker gefunden – bitte in der WebUI auswählen"

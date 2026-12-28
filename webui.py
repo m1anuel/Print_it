@@ -16,7 +16,10 @@ INBOX = os.environ.get("INBOX", "/inbox").strip() or "/inbox"
 STATE_FILE = os.environ.get(
     "PRINTER_STATE_FILE", os.path.join(INBOX, ".print_it", "printer")
 )
-VERSION = "1.1.0"
+STATE_DIR = os.path.dirname(STATE_FILE) or "."
+QUEUE_FILE = os.path.join(STATE_DIR, "queue")
+LABEL_FILE = os.path.join(STATE_DIR, "label")
+VERSION = "1.2.0"
 WEBUI_PORT = int(os.environ.get("WEBUI_PORT", "8080") or 8080)
 ICON_PATH = os.environ.get(
     "ICON_PATH",
@@ -52,9 +55,9 @@ def run_cmd(args, timeout=15):
         return CmdResult(127, "", str(exc))
 
 
-def read_saved_uri():
+def _read_state_line(path):
     try:
-        with open(STATE_FILE, "r", encoding="utf-8") as fh:
+        with open(path, "r", encoding="utf-8") as fh:
             for line in fh:
                 value = line.strip()
                 if value:
@@ -64,8 +67,38 @@ def read_saved_uri():
     return ""
 
 
-def current_uri():
-    proc = run_cmd(["lpstat", "-v", PRINTER_NAME], timeout=5)
+def read_saved_uri():
+    return _read_state_line(STATE_FILE)
+
+
+def read_saved_queue():
+    return _read_state_line(QUEUE_FILE)
+
+
+def read_saved_label():
+    return _read_state_line(LABEL_FILE)
+
+
+def current_queue():
+    return read_saved_queue() or PRINTER_NAME
+
+
+def queue_name_for(name, host=""):
+    """Derive a valid CUPS queue name from the discovered printer name or host."""
+    for candidate in (name or "", host or ""):
+        base = candidate.strip()
+        if base.lower().endswith(".local"):
+            base = base[:-6]
+        base = re.sub(r"[^A-Za-z0-9._-]+", "_", base)
+        base = re.sub(r"_+", "_", base).strip("._-")
+        if base:
+            return base[:64].rstrip("._-") or PRINTER_NAME or "PrintInbox"
+    return PRINTER_NAME or "PrintInbox"
+
+
+def current_uri(queue_name=None):
+    queue_name = queue_name or current_queue()
+    proc = run_cmd(["lpstat", "-v", queue_name], timeout=5)
     if proc.returncode == 0:
         for line in proc.stdout.splitlines():
             match = re.match(r"device for .*?:\s*(\S+)\s*$", line)
@@ -94,9 +127,10 @@ def source_label(uri):
     return "nicht konfiguriert"
 
 
-def queue_status():
+def queue_status(queue_name=None):
+    queue_name = queue_name or current_queue()
     parts = []
-    for args in (["lpstat", "-p", PRINTER_NAME], ["lpstat", "-a", PRINTER_NAME]):
+    for args in (["lpstat", "-p", queue_name], ["lpstat", "-a", queue_name]):
         proc = run_cmd(args, timeout=5)
         text = proc.stdout.strip()
         if text:
@@ -105,12 +139,15 @@ def queue_status():
 
 
 def status_dict():
-    uri = current_uri()
+    queue_name = current_queue()
+    uri = current_uri(queue_name)
     return {
-        "printer_name": PRINTER_NAME,
+        "printer_name": queue_name,
+        "queue_name": queue_name,
+        "printer_label": read_saved_label(),
         "current_uri": uri,
         "current_source": source_label(uri),
-        "queue_status": queue_status(),
+        "queue_status": queue_status(queue_name),
         "version": VERSION,
     }
 
@@ -243,36 +280,57 @@ def discover_printers(refresh=False):
         return list(printers)
 
 
-def save_uri(uri):
-    directory = os.path.dirname(STATE_FILE) or "."
+def _write_state_file(path, value):
+    directory = os.path.dirname(path) or "."
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    tmp_path = STATE_FILE + ".tmp"
+    tmp_path = path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as fh:
-        fh.write(uri + "\n")
+        fh.write(value + "\n")
     os.chmod(tmp_path, 0o600)
-    os.replace(tmp_path, STATE_FILE)
+    os.replace(tmp_path, path)
 
 
-def apply_printer(uri):
+def save_state(uri, queue_name, label=""):
+    _write_state_file(STATE_FILE, uri)
+    _write_state_file(QUEUE_FILE, queue_name)
+    _write_state_file(LABEL_FILE, label or queue_name)
+
+
+def apply_printer(uri, name=""):
+    name = (name or "").strip()
+    if not name:
+        try:
+            for printer in discover_printers():
+                if uri_key(printer.get("uri", "")) == uri_key(uri):
+                    name = str(printer.get("name") or "").strip()
+                    break
+        except Exception:  # noqa: BLE001
+            pass
+    host = ""
+    try:
+        host = urllib.parse.urlsplit(uri).hostname or ""
+    except ValueError:
+        pass
+    queue_name = queue_name_for(name, host)
     proc = run_cmd(
-        ["lpadmin", "-p", PRINTER_NAME, "-E", "-v", uri, "-m", "everywhere"],
+        ["lpadmin", "-p", queue_name, "-E", "-v", uri, "-m", "everywhere"],
         timeout=25,
     )
     if proc.returncode != 0:
         fallback = run_cmd(
-            ["lpadmin", "-p", PRINTER_NAME, "-E", "-v", uri, "-m", "raw"],
+            ["lpadmin", "-p", queue_name, "-E", "-v", uri, "-m", "raw"],
             timeout=25,
         )
         if fallback.returncode != 0:
             error = (fallback.stderr or proc.stderr or "lpadmin fehlgeschlagen").strip()
             return False, error
     for args in (
-        ["lpadmin", "-d", PRINTER_NAME],
-        ["cupsenable", PRINTER_NAME],
-        ["cupsaccept", PRINTER_NAME],
+        ["lpadmin", "-d", queue_name],
+        ["cupsenable", queue_name],
+        ["cupsaccept", queue_name],
     ):
         run_cmd(args, timeout=10)
-    save_uri(uri)
+    save_state(uri, queue_name, name or queue_name)
     _DISCOVERY_CACHE["data"] = None
     return True, ""
 
@@ -386,6 +444,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <h2>Aktuell verwendeter Drucker</h2>
     <div id="currentUri" class="current-uri">Lade …</div>
     <div class="badges">
+      <span id="nameBadge" class="badge" hidden></span>
       <span id="sourceBadge" class="badge gray">–</span>
       <span id="queueBadge" class="badge gray">CUPS-Queue</span>
     </div>
@@ -454,10 +513,22 @@ function applyStatus(s) {
   const current = $("#currentUri");
   current.textContent = s.current_uri || "Noch kein Drucker ausgewählt";
   current.classList.toggle("unset", !s.current_uri);
+  const labelBadge = $("#nameBadge");
+  if (s.printer_label) {
+    labelBadge.hidden = false;
+    labelBadge.textContent = s.printer_label;
+  } else {
+    labelBadge.hidden = true;
+    labelBadge.textContent = "";
+  }
   const source = $("#sourceBadge");
   source.textContent = s.current_source || "unbekannt";
   source.className = "badge " + (s.current_uri ? "green" : "gray");
-  $("#queueBadge").className = "badge " + (s.current_uri ? "green" : "gray");
+  const queueBadge = $("#queueBadge");
+  queueBadge.textContent = s.current_uri
+    ? "Queue: " + (s.queue_name || s.printer_name || "")
+    : "CUPS-Queue";
+  queueBadge.className = "badge " + (s.current_uri ? "green" : "gray");
   $("#queueStatus").textContent = s.queue_status || "";
   if (printersLoaded) {
     const activeKey = s.current_uri ? uriKey(s.current_uri) : "";
@@ -573,7 +644,7 @@ async function selectPrinter(uri, button) {
     const s = await api("/api/select", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uri })
+      body: JSON.stringify({ uri, name })
     });
     applyStatus(s);
     showToast(name ? "Drucker ausgewählt: " + name : "Drucker ausgewählt");
@@ -676,6 +747,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": "Ungültiges JSON"})
             return
         uri = str(payload.get("uri", "")).strip()
+        name = str(payload.get("name", "") or "").strip()
+        if len(name) > 256 or re.search(r"[\x00-\x1f\x7f]", name):
+            name = ""
         try:
             parts = urllib.parse.urlsplit(uri)
             valid = (
@@ -689,17 +763,18 @@ class Handler(BaseHTTPRequestHandler):
         if not valid:
             self.send_json(400, {"error": "Ungültige Drucker-URI"})
             return
-        ok, error = apply_printer(uri)
+        ok, error = apply_printer(uri, name)
         if not ok:
             self.send_json(500, {"error": error or "Drucker konnte nicht gesetzt werden"})
             return
-        print(f"webui: Drucker gewechselt auf {uri}", flush=True)
+        queue_name = read_saved_queue()
+        print(f"webui: Drucker gewechselt auf {queue_name} ({uri})", flush=True)
         self.send_json(200, {"ok": True, **status_dict()})
 
 
 def main():
     print(
-        f"Print_it WebUI: http://0.0.0.0:{WEBUI_PORT}/ (Queue {PRINTER_NAME})",
+        f"Print_it WebUI: http://0.0.0.0:{WEBUI_PORT}/ (Queue {current_queue()})",
         flush=True,
     )
     if WEBUI_PORT in BROWSER_BLOCKED_PORTS:

@@ -22,7 +22,6 @@
   <DonateLink/>
   <Requires/>
   <Config Name="Inbox share" Target="/inbox" Default="/mnt/user/Print" Mode="rw" Description="Share Print (Eingangsordner)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Print</Config>
-  <Config Name="Printer Name" Target="PRINTER_NAME" Default="PrintInbox" Mode="" Description="CUPS Queue-Name" Type="Variable" Display="always" Required="false" Mask="false">PrintInbox</Config>
   <Config Name="Poll Interval" Target="POLL_INTERVAL" Default="5" Mode="" Description="Sekunden zwischen Scans" Type="Variable" Display="always" Required="false" Mask="false">5</Config>
   <Config Name="WebUI Port" Target="WEBUI_PORT" Default="8080" Mode="" Description="Port der WebUI (frei wählbar, z.B. 8080, 8088, 8090, 9000; keine Browser-gesperrten Ports wie 6000 verwenden). Bei Änderung im Unraid-Template auch die WebUI-URL auf denselben Port anpassen." Type="Variable" Display="always" Required="false" Mask="false">8080</Config>
   <Config Name="MQTT Host (optional)" Target="MQTT_HOST" Default="" Mode="" Description="MQTT-Broker für Druckbenachrichtigungen an Home Assistant, z.B. 192.168.1.15. Leer = keine MQTT-Meldungen." Type="Variable" Display="always" Required="false" Mask="false"></Config>

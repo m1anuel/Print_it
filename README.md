@@ -15,13 +15,16 @@ inside the inbox directory.
 - The web UI shows the active printer, the source of the selection, print queue status, and the
   list of discovered printers. Selecting a printer takes effect immediately and is saved inside the
   inbox directory so it survives restarts.
+- The CUPS queue name is derived automatically from the selected printer name (for example
+  `Brother HL-L2400DWE` becomes `Brother_HL-L2400DWE`); there is no manual printer name setting.
+  `PRINTER_NAME` (`PrintInbox`) is only the fallback queue name when no queue name has been saved yet.
 - Host networking is required so local service discovery works.
 
 ## Configuration
 
 | Option | Default | Purpose |
 |---|---|---|
-| `PRINTER_NAME` | queue name | Print queue identifier |
+| `PRINTER_NAME` | `PrintInbox` | Fallback CUPS queue name when no printer has been selected yet |
 | `INBOX` | inbox mount | Directory watched for incoming files |
 | `POLL_INTERVAL` | 5 | Seconds between scans |
 | `WEBUI_PORT` | 8080 | Web UI port |
@@ -77,8 +80,9 @@ A ready-to-use Home Assistant package (MQTT trigger + iPhone push via the Home A
 - Run with host networking enabled.
 - Completed files are moved into a completed subfolder and permissions are opened so files can be
   managed by other services on the host.
-- The selected printer URI is stored in `.print_it/printer` inside the inbox directory; delete that
-  file to trigger a fresh automatic selection on the next start.
+- The selected printer is stored inside `.print_it/` in the inbox directory (`printer` = URI,
+  `queue` = derived CUPS queue name, `label` = display name); delete these files to trigger a fresh
+  automatic selection on the next start.
 - Deployment templates and a helper script are included in this repository. The helper script
   pulls the image, installs the deployment template when a supported template directory is
   present, and starts the container with host networking; replace image names, hosts, ports, and
