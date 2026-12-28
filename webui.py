@@ -19,7 +19,7 @@ STATE_FILE = os.environ.get(
 STATE_DIR = os.path.dirname(STATE_FILE) or "."
 QUEUE_FILE = os.path.join(STATE_DIR, "queue")
 LABEL_FILE = os.path.join(STATE_DIR, "label")
-VERSION = "1.2.0"
+VERSION = os.environ.get("APP_VERSION", "1.3.0")
 WEBUI_PORT = int(os.environ.get("WEBUI_PORT", "8080") or 8080)
 ICON_PATH = os.environ.get(
     "ICON_PATH",

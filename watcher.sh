@@ -14,6 +14,8 @@ MQTT_PORT="${MQTT_PORT:-1883}"
 MQTT_USERNAME="${MQTT_USERNAME:-}"
 MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 MQTT_TOPIC="${MQTT_TOPIC:-print_it/status}"
+MQTT_DISCOVERY_PREFIX="${MQTT_DISCOVERY_PREFIX-homeassistant}"
+APP_VERSION="${APP_VERSION:-1.3.0}"
 
 mkdir -p "$PRINTED_DIR"
 chmod 777 "$PRINTED_DIR" 2>/dev/null || true
@@ -55,10 +57,13 @@ load_active_queue() {
     return 0
 }
 
-mqtt_publish() {
-    local payload="$1"
+mqtt_publish_topic() {
+    local topic="$1" payload="$2" retain="${3:-0}"
     [ -n "$MQTT_HOST" ] || return 0
-    local args=(-h "$MQTT_HOST" -p "$MQTT_PORT" -t "$MQTT_TOPIC" -q 1 -m "$payload")
+    local args=(-h "$MQTT_HOST" -p "$MQTT_PORT" -t "$topic" -q 1 -m "$payload")
+    if [ "$retain" = "1" ]; then
+        args+=(-r)
+    fi
     if [ -n "$MQTT_USERNAME" ]; then
         args+=(-u "$MQTT_USERNAME")
     fi
@@ -66,8 +71,63 @@ mqtt_publish() {
         args+=(-P "$MQTT_PASSWORD")
     fi
     if ! mosquitto_pub "${args[@]}" 2>/dev/null; then
-        log "MQTT-Benachrichtigung an $MQTT_HOST:$MQTT_PORT fehlgeschlagen" >&2
+        log "MQTT-Veröffentlichung an $MQTT_HOST:$MQTT_PORT ($topic) fehlgeschlagen" >&2
     fi
+}
+
+mqtt_publish() {
+    mqtt_publish_topic "$MQTT_TOPIC" "$1" 0
+}
+
+publish_discovery() {
+    # Home Assistant MQTT Discovery: registers Print_it as a device with two sensors.
+    # Retained config messages; skip when MQTT is disabled or the prefix is empty.
+    [ -n "$MQTT_HOST" ] || return 0
+    [ -n "$MQTT_DISCOVERY_PREFIX" ] || return 0
+    local prefix="${MQTT_DISCOVERY_PREFIX%/}"
+    local topic payload
+    while IFS=$'\t' read -r topic payload; do
+        [ -n "$topic" ] || continue
+        mqtt_publish_topic "$topic" "$payload" 1
+    done < <(python3 - "$prefix" "$MQTT_TOPIC" "$APP_VERSION" <<'PY'
+import json
+import sys
+
+prefix, state_topic, version = sys.argv[1:4]
+device = {
+    "identifiers": ["print_it"],
+    "name": "Print_it",
+    "manufacturer": "m1anuel",
+    "model": "Print_it Inbox Print Service",
+    "sw_version": version,
+}
+entities = [
+    ("print_it_druckstatus", {
+        "name": "Druckstatus",
+        "object_id": "print_it_druckstatus",
+        "unique_id": "print_it_druckstatus",
+        "state_topic": state_topic,
+        "value_template": "{{ value_json.event or 'unbekannt' }}",
+        "json_attributes_topic": state_topic,
+        "icon": "mdi:printer",
+        "device": device,
+    }),
+    ("print_it_letzter_druck", {
+        "name": "Letzter Druck",
+        "object_id": "print_it_letzter_druck",
+        "unique_id": "print_it_letzter_druck",
+        "state_topic": state_topic,
+        "value_template": "{{ value_json.filename or '–' }}",
+        "json_attributes_topic": state_topic,
+        "icon": "mdi:file-document-outline",
+        "device": device,
+    }),
+]
+for object_id, config in entities:
+    topic = f"{prefix}/sensor/{object_id}/config"
+    print(topic + "\t" + json.dumps(config, ensure_ascii=False, separators=(",", ":")))
+PY
+)
 }
 
 notify_event() {
@@ -184,6 +244,8 @@ wait_for_job() {
         notify_event "unknown" "$filename" "false" "Auftrag nicht in der CUPS-Historie gefunden" "$job_id_num" "$queue"
     fi
 }
+
+publish_discovery
 
 waiting_for_printer=0
 while true; do

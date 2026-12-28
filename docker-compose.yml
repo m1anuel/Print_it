@@ -14,5 +14,6 @@ services:
       MQTT_USERNAME: ""
       MQTT_PASSWORD: ""
       MQTT_TOPIC: "print_it/status"
+      MQTT_DISCOVERY_PREFIX: "homeassistant"
     volumes:
       - ./inbox:/inbox
