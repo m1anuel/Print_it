@@ -30,4 +30,5 @@
   <Config Name="MQTT Passwort (optional)" Target="MQTT_PASSWORD" Default="" Mode="" Description="Passwort für den MQTT-Broker" Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="MQTT Topic" Target="MQTT_TOPIC" Default="print_it/status" Mode="" Description="Topic, auf dem Print_it den Druckstatus als JSON meldet" Type="Variable" Display="always" Required="false" Mask="false">print_it/status</Config>
   <Config Name="Print Timeout" Target="PRINT_TIMEOUT" Default="600" Mode="" Description="Sekunden, die auf den Abschluss eines CUPS-Druckauftrags gewartet wird, bevor eine Zeitüberschreitung gemeldet wird" Type="Variable" Display="always" Required="false" Mask="false">600</Config>
+  <Config Name="Printed Retention (Tage)" Target="PRINTED_RETENTION_DAYS" Default="7" Mode="" Description="Gedruckte Dateien in printed/ werden nach so vielen Tagen automatisch gelöscht (0 = nicht löschen)" Type="Variable" Display="always" Required="false" Mask="false">7</Config>
 </Container>

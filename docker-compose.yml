@@ -9,6 +9,7 @@ services:
       POLL_INTERVAL: "5"
       WEBUI_PORT: "8080"
       PRINT_TIMEOUT: "600"
+      PRINTED_RETENTION_DAYS: "7"
       MQTT_HOST: ""
       MQTT_PORT: "1883"
       MQTT_USERNAME: ""

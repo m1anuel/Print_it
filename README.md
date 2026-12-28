@@ -18,6 +18,9 @@ inside the inbox directory.
 - The CUPS queue name is derived automatically from the selected printer name (for example
   `Brother HL-L2400DWE` becomes `Brother_HL-L2400DWE`); there is no manual printer name setting.
   `PRINTER_NAME` (`PrintInbox`) is only the fallback queue name when no queue name has been saved yet.
+- Files moved to `printed/` get their modification time set to the print time and are deleted
+  automatically after `PRINTED_RETENTION_DAYS` days (default 7). The web UI lists the files in
+  `printed/` with print time, scheduled deletion time, and remaining time.
 - Host networking is required so local service discovery works.
 
 ## Configuration
@@ -29,6 +32,7 @@ inside the inbox directory.
 | `POLL_INTERVAL` | 5 | Seconds between scans |
 | `WEBUI_PORT` | 8080 | Web UI port |
 | `PRINT_TIMEOUT` | 600 | Seconds to wait for a CUPS job to finish before reporting a timeout |
+| `PRINTED_RETENTION_DAYS` | 7 | Days after which files in `printed/` are deleted automatically (0 disables deletion) |
 | `MQTT_HOST` | empty | MQTT broker for print notifications (empty disables MQTT) |
 | `MQTT_PORT` | 1883 | MQTT broker port |
 | `MQTT_USERNAME` | empty | MQTT username |

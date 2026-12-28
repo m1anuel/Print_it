@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Print_it WebUI: shows the active printer and lets the user pick a discovered IPP printer."""
 
+import datetime
 import json
 import os
 import re
@@ -19,7 +20,20 @@ STATE_FILE = os.environ.get(
 STATE_DIR = os.path.dirname(STATE_FILE) or "."
 QUEUE_FILE = os.path.join(STATE_DIR, "queue")
 LABEL_FILE = os.path.join(STATE_DIR, "label")
-VERSION = os.environ.get("APP_VERSION", "1.3.0")
+VERSION = os.environ.get("APP_VERSION", "1.4.0")
+PRINTED_DIR = os.path.join(INBOX, "printed")
+
+
+def _retention_days():
+    raw = os.environ.get("PRINTED_RETENTION_DAYS", "7").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return 7
+    return value if value >= 0 else 7
+
+
+PRINTED_RETENTION_DAYS = _retention_days()
 WEBUI_PORT = int(os.environ.get("WEBUI_PORT", "8080") or 8080)
 ICON_PATH = os.environ.get(
     "ICON_PATH",
@@ -150,6 +164,47 @@ def status_dict():
         "queue_status": queue_status(queue_name),
         "version": VERSION,
     }
+
+
+def printed_files():
+    entries = []
+    try:
+        entries = list(os.scandir(PRINTED_DIR))
+    except OSError:
+        entries = []
+    retention_seconds = PRINTED_RETENTION_DAYS * 86400
+    files = []
+    for entry in entries:
+        if entry.name.startswith("."):
+            continue
+        try:
+            if not entry.is_file():
+                continue
+            stat = entry.stat()
+        except OSError:
+            continue
+        printed_iso = (
+            datetime.datetime.fromtimestamp(stat.st_mtime)
+            .astimezone()
+            .isoformat(timespec="seconds")
+        )
+        delete_iso = None
+        if PRINTED_RETENTION_DAYS > 0:
+            delete_iso = (
+                datetime.datetime.fromtimestamp(stat.st_mtime + retention_seconds)
+                .astimezone()
+                .isoformat(timespec="seconds")
+            )
+        files.append(
+            {
+                "name": entry.name,
+                "size": stat.st_size,
+                "printed_at": printed_iso,
+                "delete_at": delete_iso,
+            }
+        )
+    files.sort(key=lambda item: (item["printed_at"], item["name"]), reverse=True)
+    return {"files": files, "retention_days": PRINTED_RETENTION_DAYS}
 
 
 def split_escaped(line):
@@ -415,6 +470,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .printer-uri { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); word-break: break-all; }
   .printer-actions { flex-shrink: 0; }
   .printer-actions button.done, .printer-actions button.done:disabled { opacity: 1; background: #d1fae5; color: #047857; }
+  .file-list { display: flex; flex-direction: column; gap: 8px; }
+  .file-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; background: #fff;
+  }
+  .file-main { flex: 1; min-width: 0; }
+  .file-name { font-weight: 600; font-size: 14px; word-break: break-all; }
+  .file-size { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .file-dates { flex-shrink: 0; text-align: right; font-size: 13px; line-height: 1.55; }
+  .file-date-label { color: var(--muted); font-size: 12px; margin-right: 4px; }
+  .file-delete { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+  .retention-note { font-size: 12.5px; color: var(--muted); margin: -4px 0 12px; line-height: 1.45; }
   .empty { text-align: center; color: var(--muted); padding: 22px 8px; font-size: 14px; }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #cbd5e1; border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -426,6 +493,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
     .printer-main { flex: 1 1 170px; }
     .printer-actions { width: 100%; }
     .printer-actions button { width: 100%; }
+    .file-row { flex-direction: column; align-items: flex-start; }
+    .file-dates { text-align: left; }
+    .file-delete { justify-content: flex-start; }
   }
 </style>
 </head>
@@ -462,6 +532,20 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <div id="pickNote" class="note" hidden></div>
     <div id="printers" class="printer-list">
       <div class="empty"><span class="spinner"></span>Suche Drucker im Netz …</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <div class="toolbar-title">
+        <h2>Gedruckte Dateien</h2>
+        <span id="printedCount" class="badge gray" hidden></span>
+      </div>
+      <button id="printedRefreshBtn" type="button" class="secondary">Aktualisieren</button>
+    </div>
+    <p id="printedNote" class="retention-note" hidden></p>
+    <div id="printedList" class="file-list">
+      <div class="empty"><span class="spinner"></span>Lade gedruckte Dateien …</div>
     </div>
   </section>
 </div>
@@ -655,15 +739,93 @@ async function selectPrinter(uri, button) {
   }
 }
 
+function formatBytes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1).replace(".", ",") + " KB";
+  return (n / 1024 / 1024).toFixed(2).replace(".", ",") + " MB";
+}
+
+function formatDateTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso || "";
+  return d.toLocaleString("de-DE", {
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
+  });
+}
+
+function timeUntil(iso) {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (isNaN(ms)) return "";
+  if (ms <= 0) return "wird gleich gelöscht";
+  const days = Math.floor(ms / 86400000);
+  const hours = Math.floor((ms % 86400000) / 3600000);
+  const minutes = Math.max(1, Math.round((ms % 3600000) / 60000));
+  if (days >= 1) return "in " + days + (days === 1 ? " Tag" : " Tagen");
+  if (hours >= 1) return "in " + hours + " Std.";
+  return "in " + minutes + " Min.";
+}
+
+async function loadPrinted() {
+  const container = $("#printedList");
+  const refreshBtn = $("#printedRefreshBtn");
+  refreshBtn.disabled = true;
+  try {
+    const data = await api("/api/printed");
+    const files = data.files || [];
+    const count = $("#printedCount");
+    count.hidden = false;
+    count.textContent = files.length === 1 ? "1 Datei" : files.length + " Dateien";
+    count.className = "badge " + (files.length ? "green" : "gray");
+    const note = $("#printedNote");
+    note.hidden = false;
+    note.textContent = data.retention_days > 0
+      ? "Dateien in printed/ werden " + data.retention_days +
+        (data.retention_days === 1 ? " Tag" : " Tage") +
+        " nach dem Drucken automatisch gelöscht."
+      : "Automatische Löschung ist deaktiviert (PRINTED_RETENTION_DAYS=0).";
+    if (!files.length) {
+      container.innerHTML = '<div class="empty">Noch keine gedruckten Dateien.</div>';
+      return;
+    }
+    container.innerHTML = files.map((f) => {
+      const del = f.delete_at
+        ? '<div class="file-delete"><span class="file-date-label">Wird gelöscht</span> ' +
+            esc(formatDateTime(f.delete_at)) +
+            ' <span class="badge gray">' + esc(timeUntil(f.delete_at)) + '</span></div>'
+        : '<div class="file-delete"><span class="file-date-label">Löschung</span> <span class="badge gray">aus</span></div>';
+      return '<div class="file-row">' +
+        '<div class="file-main">' +
+          '<div class="file-name">' + esc(f.name) + '</div>' +
+          '<div class="file-size">' + esc(formatBytes(f.size)) + '</div>' +
+        '</div>' +
+        '<div class="file-dates">' +
+          '<div><span class="file-date-label">Gedruckt</span> ' + esc(formatDateTime(f.printed_at)) + '</div>' +
+          del +
+        '</div>' +
+      '</div>';
+    }).join("");
+  } catch (err) {
+    container.innerHTML = '<div class="empty">Liste konnte nicht geladen werden: ' + esc(err.message) + '</div>';
+    showToast("Gedruckte Dateien konnten nicht geladen werden: " + err.message, true);
+  } finally {
+    refreshBtn.disabled = false;
+  }
+}
+
 $("#refreshBtn").addEventListener("click", () => loadPrinters(true));
 $("#printers").addEventListener("click", (event) => {
   const button = event.target.closest(".select-btn");
   if (!button) return;
   selectPrinter(button.dataset.uri, button);
 });
+$("#printedRefreshBtn").addEventListener("click", () => loadPrinted());
 
 loadStatus();
 loadPrinters();
+loadPrinted();
+setInterval(() => { if (!document.hidden) loadPrinted(); }, 30000);
 </script>
 </body>
 </html>
@@ -702,6 +864,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(404, {"error": "Icon nicht gefunden"})
         elif path == "/api/status":
             self.send_json(200, status_dict())
+        elif path == "/api/printed":
+            self.send_json(200, printed_files())
         elif path == "/api/printers":
             query = urllib.parse.parse_qs(parsed.query)
             refresh = query.get("refresh", ["0"])[0].lower() in (

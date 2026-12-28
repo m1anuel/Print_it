@@ -5,6 +5,10 @@ INBOX="${INBOX:-/inbox}"
 PRINTER_NAME="${PRINTER_NAME:-PrintInbox}"
 POLL_INTERVAL="${POLL_INTERVAL:-5}"
 PRINT_TIMEOUT="${PRINT_TIMEOUT:-600}"
+PRINTED_RETENTION_DAYS="${PRINTED_RETENTION_DAYS:-7}"
+case "$PRINTED_RETENTION_DAYS" in
+    ''|*[!0-9]*) PRINTED_RETENTION_DAYS=7 ;;
+esac
 PRINTED_DIR="$INBOX/printed"
 QUEUE_FILE="${PRINTER_QUEUE_FILE:-$INBOX/.print_it/queue}"
 ACTIVE_QUEUE="$PRINTER_NAME"
@@ -15,7 +19,7 @@ MQTT_USERNAME="${MQTT_USERNAME:-}"
 MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 MQTT_TOPIC="${MQTT_TOPIC:-print_it/status}"
 MQTT_DISCOVERY_PREFIX="${MQTT_DISCOVERY_PREFIX-homeassistant}"
-APP_VERSION="${APP_VERSION:-1.3.0}"
+APP_VERSION="${APP_VERSION:-1.4.0}"
 
 mkdir -p "$PRINTED_DIR"
 chmod 777 "$PRINTED_DIR" 2>/dev/null || true
@@ -54,6 +58,19 @@ load_active_queue() {
             ACTIVE_QUEUE="$q"
         fi
     fi
+    return 0
+}
+
+purge_printed() {
+    # Delete files in printed/ that are older than PRINTED_RETENTION_DAYS (0 disables deletion).
+    [ "$PRINTED_RETENTION_DAYS" -gt 0 ] 2>/dev/null || return 0
+    local age_min=$(( PRINTED_RETENTION_DAYS * 1440 ))
+    local f
+    while IFS= read -r -d '' f; do
+        if rm -f "$f"; then
+            log "gelöscht nach ${PRINTED_RETENTION_DAYS} Tagen: printed/$(basename "$f")"
+        fi
+    done < <(find "$PRINTED_DIR" -maxdepth 1 -type f -mmin +"$age_min" -print0 2>/dev/null)
     return 0
 }
 
@@ -249,6 +266,7 @@ publish_discovery
 
 waiting_for_printer=0
 while true; do
+    purge_printed
     load_active_queue
     if ! lpstat -p "$ACTIVE_QUEUE" >/dev/null 2>&1; then
         if [ "$waiting_for_printer" -eq 0 ]; then
@@ -284,6 +302,9 @@ while true; do
                 target="$PRINTED_DIR/$(date +%Y%m%d-%H%M%S)-$name"
             fi
             if mv "$file" "$target"; then
+                # Print time = now, so the retention period starts when the file is printed, not
+                # when it was originally created.
+                touch "$target" 2>/dev/null || true
                 chmod 666 "$target" 2>/dev/null || true
                 chmod 777 "$PRINTED_DIR" 2>/dev/null || true
                 log "verschoben nach printed/$(basename "$target")"
