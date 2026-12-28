@@ -4,14 +4,170 @@ set -euo pipefail
 INBOX="${INBOX:-/inbox}"
 PRINTER_NAME="${PRINTER_NAME:-PrintInbox}"
 POLL_INTERVAL="${POLL_INTERVAL:-5}"
+PRINT_TIMEOUT="${PRINT_TIMEOUT:-600}"
 PRINTED_DIR="$INBOX/printed"
+
+MQTT_HOST="${MQTT_HOST:-}"
+MQTT_PORT="${MQTT_PORT:-1883}"
+MQTT_USERNAME="${MQTT_USERNAME:-}"
+MQTT_PASSWORD="${MQTT_PASSWORD:-}"
+MQTT_TOPIC="${MQTT_TOPIC:-print_it/status}"
 
 mkdir -p "$PRINTED_DIR"
 chmod 777 "$PRINTED_DIR" 2>/dev/null || true
 find "$PRINTED_DIR" -type f -exec chmod 666 {} + 2>/dev/null || true
 
+declare -A LAST_FAILED=()
+
+IPP_JOB_TEST="/tmp/print_it_get_job.test"
+cat > "$IPP_JOB_TEST" <<'EOF'
+{
+  NAME "Get Job State"
+  OPERATION Get-Job-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR integer job-id $job-id
+  ATTR keyword requested-attributes job-state,job-state-reasons
+  STATUS successful-ok
+  DISPLAY job-state
+  DISPLAY job-state-reasons
+}
+EOF
+
 log() {
     echo "Print_it: $*"
+}
+
+mqtt_publish() {
+    local payload="$1"
+    [ -n "$MQTT_HOST" ] || return 0
+    local args=(-h "$MQTT_HOST" -p "$MQTT_PORT" -t "$MQTT_TOPIC" -q 1 -m "$payload")
+    if [ -n "$MQTT_USERNAME" ]; then
+        args+=(-u "$MQTT_USERNAME")
+    fi
+    if [ -n "$MQTT_PASSWORD" ]; then
+        args+=(-P "$MQTT_PASSWORD")
+    fi
+    if ! mosquitto_pub "${args[@]}" 2>/dev/null; then
+        log "MQTT-Benachrichtigung an $MQTT_HOST:$MQTT_PORT fehlgeschlagen" >&2
+    fi
+}
+
+notify_event() {
+    # Usage: notify_event <event> <filename> <success:true|false> <detail> [job_id]
+    local event="$1" filename="$2" success="$3" detail="${4:-}" job_id="${5:-}"
+    [ -n "$MQTT_HOST" ] || return 0
+    local payload
+    payload="$(python3 - "$event" "$filename" "$success" "$detail" "$job_id" "$PRINTER_NAME" <<'PY'
+import datetime
+import json
+import sys
+
+event, filename, success, detail, job_id, printer = sys.argv[1:7]
+messages = {
+    "printed": f"{filename} wurde erfolgreich gedruckt.",
+    "failed": f"{filename} konnte nicht gedruckt werden" + (f": {detail}" if detail else "."),
+    "timeout": f"{filename} ist noch nicht fertig gedruckt (Zeitüberschreitung).",
+    "unknown": f"Druckstatus von {filename} konnte nicht ermittelt werden.",
+}
+payload = {
+    "event": event,
+    "success": success == "true",
+    "filename": filename,
+    "message": messages.get(event, f"{filename}: {detail}"),
+    "detail": detail,
+    "job_id": int(job_id) if job_id.isdigit() else None,
+    "printer": printer,
+    "timestamp": datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat(timespec="seconds"),
+}
+print(json.dumps(payload, ensure_ascii=False))
+PY
+)"
+    mqtt_publish "$payload"
+}
+
+wait_for_job() {
+    # Usage: wait_for_job <cups-job-name> <filename> [job_id]
+    local job_name="$1" filename="$2" job_id="${3:-}"
+    local job_re="^${job_name}[[:space:]]"
+    local deadline=$(( $(date +%s) + PRINT_TIMEOUT ))
+    local active=""
+    while :; do
+        active="$(lpstat -W not-completed -o "$PRINTER_NAME" 2>/dev/null || true)"
+        if ! printf '%s\n' "$active" | grep -Eq "$job_re"; then
+            break
+        fi
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            log "Zeitüberschreitung: $job_name ($filename) ist nach ${PRINT_TIMEOUT}s noch nicht fertig"
+            notify_event "timeout" "$filename" "false" "Druckauftrag nach ${PRINT_TIMEOUT}s noch nicht abgeschlossen" "$job_id"
+            return 0
+        fi
+        sleep 2
+    done
+
+    # Ask CUPS directly for the final IPP job state. The lpstat "Alerts" text is not reliable:
+    # a completed job can still carry a stale reason such as "processing-to-stop-point".
+    local job_id_num="${job_id:-${job_name##*-}}"
+    local ipp_uri="ipp://localhost:631/printers/${PRINTER_NAME}"
+    local state="" reasons="" ipp_out="" attempt
+    for attempt in 1 2 3 4 5; do
+        ipp_out="$(ipptool -tv -d "job-id=${job_id_num}" "$ipp_uri" "$IPP_JOB_TEST" 2>/dev/null || true)"
+        state="$(printf '%s\n' "$ipp_out" | sed -n 's/.*job-state (enum) = \([a-z-]*\).*/\1/p')"
+        reasons="$(printf '%s\n' "$ipp_out" | awk '/job-state-reasons \(keyword\) =/{ sub(/.*= /, ""); r = $0 } END { print r }')"
+        case "$state" in
+            completed|canceled|aborted) break ;;
+        esac
+        sleep 1
+    done
+
+    case "$state" in
+        completed)
+            log "erfolgreich gedruckt: $filename ($job_name)"
+            notify_event "printed" "$filename" "true" "${reasons:-job-completed-successfully}" "$job_id_num"
+            return 0
+            ;;
+        canceled|aborted)
+            log "Druck fehlgeschlagen: $filename ($job_name): Zustand $state${reasons:+ ($reasons)}" >&2
+            notify_event "failed" "$filename" "false" "Druckauftrag ${state}${reasons:+: $reasons}" "$job_id_num"
+            return 0
+            ;;
+    esac
+
+    # Fallback when the IPP query did not yield a final state (e.g. job already purged).
+    local completed="" detail=""
+    for attempt in 1 2 3; do
+        completed="$(lpstat -l -W completed -o "$PRINTER_NAME" 2>/dev/null || true)"
+        if printf '%s\n' "$completed" | awk -v job="$job_name" '$1 == job { found = 1 } END { exit !found }'; then
+            break
+        fi
+        completed=""
+        if [ "$attempt" -lt 3 ]; then
+            sleep 1
+        fi
+    done
+
+    if [ -n "$completed" ]; then
+        detail="$(printf '%s\n' "$completed" | awk -v job="$job_name" '
+            $1 == job { found = 1; next }
+            found && /^[[:space:]]/ { sub(/^[[:space:]]+/, ""); print; next }
+            found { exit }
+        ')"
+    fi
+
+    if printf '%s\n' "$detail" | grep -q "job-completed-successfully"; then
+        log "erfolgreich gedruckt: $filename ($job_name)"
+        notify_event "printed" "$filename" "true" "job-completed-successfully" "$job_id_num"
+    elif printf '%s\n' "$completed" | awk -v job="$job_name" '$1 == job { found = 1 } END { exit !found }'; then
+        local reason
+        reason="$(printf '%s\n' "$detail" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
+        log "Druck fehlgeschlagen: $filename ($job_name): ${reason:-unbekannter Grund}" >&2
+        notify_event "failed" "$filename" "false" "${reason:-Druckauftrag abgebrochen oder fehlgeschlagen}" "$job_id_num"
+    else
+        log "Druckstatus unklar: $filename ($job_name) nicht in der CUPS-Historie gefunden" >&2
+        notify_event "unknown" "$filename" "false" "Auftrag nicht in der CUPS-Historie gefunden" "$job_id_num"
+    fi
 }
 
 while true; do
@@ -25,7 +181,11 @@ while true; do
         esac
 
         log "drucke $name"
-        if lp -d "$PRINTER_NAME" "$file"; then
+        lp_out=""
+        if lp_out="$(lp -d "$PRINTER_NAME" "$file" 2>&1)"; then
+            printf '%s\n' "$lp_out"
+            unset 'LAST_FAILED[$name]' 2>/dev/null || true
+            job_name="$(printf '%s\n' "$lp_out" | awk '/request id is /{ for (i = 1; i <= NF; i++) if ($i == "is") { print $(i + 1); exit } }')"
             target="$PRINTED_DIR/$name"
             if [ -e "$target" ]; then
                 target="$PRINTED_DIR/$(date +%Y%m%d-%H%M%S)-$name"
@@ -35,8 +195,19 @@ while true; do
                 chmod 777 "$PRINTED_DIR" 2>/dev/null || true
                 log "verschoben nach printed/$(basename "$target")"
             fi
+            if [ -n "$job_name" ]; then
+                wait_for_job "$job_name" "$name" "${job_name##*-}" &
+            else
+                log "Job-ID von lp nicht erkannt, Statusverfolgung übersprungen" >&2
+            fi
         else
-            log "Fehler beim Drucken von $name" >&2
+            log "Fehler beim Drucken von $name: $lp_out" >&2
+            # The file stays in the inbox and is retried every scan; notify only once per version.
+            fail_fp="$(stat -c '%s|%Y' "$file" 2>/dev/null || echo unknown)"
+            if [ "${LAST_FAILED[$name]:-}" != "$fail_fp" ]; then
+                LAST_FAILED[$name]="$fail_fp"
+                notify_event "failed" "$name" "false" "${lp_out:-lp fehlgeschlagen}" ""
+            fi
         fi
     done
     shopt -u nullglob

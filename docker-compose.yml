@@ -11,5 +11,11 @@ services:
       PRINTER_NAME: "PrintInbox"
       POLL_INTERVAL: "5"
       WEBUI_PORT: "8080"
+      PRINT_TIMEOUT: "600"
+      MQTT_HOST: ""
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: ""
+      MQTT_PASSWORD: ""
+      MQTT_TOPIC: "print_it/status"
     volumes:
       - ./inbox:/inbox

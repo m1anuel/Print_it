@@ -23,6 +23,46 @@ inside the inbox directory.
 | `INBOX` | inbox mount | Directory watched for incoming files |
 | `POLL_INTERVAL` | 5 | Seconds between scans |
 | `WEBUI_PORT` | 8080 | Web UI port |
+| `PRINT_TIMEOUT` | 600 | Seconds to wait for a CUPS job to finish before reporting a timeout |
+| `MQTT_HOST` | empty | MQTT broker for print notifications (empty disables MQTT) |
+| `MQTT_PORT` | 1883 | MQTT broker port |
+| `MQTT_USERNAME` | empty | MQTT username |
+| `MQTT_PASSWORD` | empty | MQTT password |
+| `MQTT_TOPIC` | `print_it/status` | Topic for JSON status events |
+
+## MQTT / Home Assistant notifications
+
+When `MQTT_HOST` is set, Print_it reports each job over MQTT (QoS 1). `lp` returning success only means CUPS
+accepted the job, so Print_it watches the CUPS queue and asks the CUPS scheduler for the final IPP job state
+before publishing:
+
+- `printed`: the job state is `completed`
+- `failed`: CUPS rejected the job, or its final state is `canceled`/`aborted`
+- `timeout`: the job was still pending after `PRINT_TIMEOUT` seconds
+- `unknown`: the job vanished from the CUPS history without a recognizable final state
+
+`detail` contains the CUPS job state reasons (for example `job-completed-successfully` or `job-canceled-by-user`).
+Failed submissions that stay in the inbox are retried every scan but only reported once per file version.
+
+Payload example:
+
+```json
+{
+  "event": "printed",
+  "success": true,
+  "filename": "document.pdf",
+  "message": "document.pdf wurde erfolgreich gedruckt.",
+  "detail": "job-completed-successfully",
+  "job_id": 12,
+  "printer": "PrintInbox",
+  "timestamp": "2026-12-28T09:15:00+01:00"
+}
+```
+
+A ready-to-use Home Assistant package (MQTT trigger + iPhone push via the Home Assistant companion app) is in
+[`homeassistant/print_it.yaml`](homeassistant/print_it.yaml). Replace the notify target
+(`mobile_app_manuels_iphone`) and topic if you changed `MQTT_TOPIC`, then add the file under `packages:` in
+`configuration.yaml` or paste the automation into the HA UI.
 
 ## Volumes and ports
 

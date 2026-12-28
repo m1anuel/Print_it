@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         avahi-utils \
         dbus \
         libnss-mdns \
+        mosquitto-clients \
         python3 \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^hosts:.*/hosts: files mdns4_minimal [NOTFOUND=return] dns/' /etc/nsswitch.conf
@@ -29,6 +30,11 @@ ENV PRINTER_NAME="PrintInbox"
 ENV INBOX="/inbox"
 ENV POLL_INTERVAL="5"
 ENV WEBUI_PORT="8080"
+ENV PRINT_TIMEOUT="600"
+ENV MQTT_HOST=""
+ENV MQTT_PORT="1883"
+ENV MQTT_USERNAME=""
+ENV MQTT_TOPIC="print_it/status"
 
 VOLUME ["/inbox"]
 

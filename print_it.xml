@@ -27,4 +27,10 @@
   <Config Name="Printer Name" Target="PRINTER_NAME" Default="PrintInbox" Mode="" Description="CUPS Queue-Name" Type="Variable" Display="always" Required="false" Mask="false">PrintInbox</Config>
   <Config Name="Poll Interval" Target="POLL_INTERVAL" Default="5" Mode="" Description="Sekunden zwischen Scans" Type="Variable" Display="always" Required="false" Mask="false">5</Config>
   <Config Name="WebUI Port" Target="WEBUI_PORT" Default="8080" Mode="" Description="Port der WebUI (frei wählbar, z.B. 8080, 8088, 8090, 9000; keine Browser-gesperrten Ports wie 6000 verwenden). Bei Änderung im Unraid-Template auch die WebUI-URL auf denselben Port anpassen." Type="Variable" Display="always" Required="false" Mask="false">8080</Config>
+  <Config Name="MQTT Host (optional)" Target="MQTT_HOST" Default="" Mode="" Description="MQTT-Broker für Druckbenachrichtigungen an Home Assistant, z.B. 192.168.1.15. Leer = keine MQTT-Meldungen." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="MQTT Port" Target="MQTT_PORT" Default="1883" Mode="" Description="Port des MQTT-Brokers" Type="Variable" Display="always" Required="false" Mask="false">1883</Config>
+  <Config Name="MQTT Benutzer (optional)" Target="MQTT_USERNAME" Default="" Mode="" Description="Benutzername für den MQTT-Broker" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="MQTT Passwort (optional)" Target="MQTT_PASSWORD" Default="" Mode="" Description="Passwort für den MQTT-Broker" Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="MQTT Topic" Target="MQTT_TOPIC" Default="print_it/status" Mode="" Description="Topic, auf dem Print_it den Druckstatus als JSON meldet" Type="Variable" Display="always" Required="false" Mask="false">print_it/status</Config>
+  <Config Name="Print Timeout" Target="PRINT_TIMEOUT" Default="600" Mode="" Description="Sekunden, die auf den Abschluss eines CUPS-Druckauftrags gewartet wird, bevor eine Zeitüberschreitung gemeldet wird" Type="Variable" Display="always" Required="false" Mask="false">600</Config>
 </Container>
