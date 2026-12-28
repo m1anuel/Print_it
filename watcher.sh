@@ -18,8 +18,9 @@ MQTT_PORT="${MQTT_PORT:-1883}"
 MQTT_USERNAME="${MQTT_USERNAME:-}"
 MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 MQTT_TOPIC="${MQTT_TOPIC:-print_it/status}"
+MQTT_PREVIEW_TOPIC="${MQTT_PREVIEW_TOPIC:-print_it/preview}"
 MQTT_DISCOVERY_PREFIX="${MQTT_DISCOVERY_PREFIX-homeassistant}"
-APP_VERSION="${APP_VERSION:-1.4.0}"
+APP_VERSION="${APP_VERSION:-1.5.0}"
 
 mkdir -p "$PRINTED_DIR"
 chmod 777 "$PRINTED_DIR" 2>/dev/null || true
@@ -74,6 +75,59 @@ purge_printed() {
     return 0
 }
 
+publish_preview() {
+    # Render a small JPEG preview of the first page and publish it retained to MQTT.
+    local src="$1"
+    [ -n "$MQTT_HOST" ] || return 0
+    [ -f "$src" ] || return 0
+    local work
+    work="$(mktemp -d /tmp/print_it_preview.XXXXXX 2>/dev/null || true)"
+    [ -n "$work" ] || return 0
+    local pdf="$work/doc.pdf"
+    local img="$work/preview.jpg"
+    case "$(head -c 5 "$src" 2>/dev/null || true)" in
+        %PDF-*) pdf="$src" ;;
+        *) cupsfilter -m application/pdf "$src" > "$pdf" 2>/dev/null || true ;;
+    esac
+    if [ -s "$pdf" ]; then
+        pdftoppm -jpeg -f 1 -l 1 -singlefile -scale-to 800 -jpegopt quality=80 "$pdf" "$work/preview" >/dev/null 2>&1 || true
+    fi
+    if [ ! -s "$img" ]; then
+        # Fallback for image files that CUPS cannot convert to PDF here.
+        python3 - "$src" "$img" <<'PY' 2>/dev/null || true
+import sys
+
+try:
+    from PIL import Image
+
+    image = Image.open(sys.argv[1])
+    if image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+    image.thumbnail((800, 800))
+    image.save(sys.argv[2], "JPEG", quality=80)
+except Exception:
+    pass
+PY
+    fi
+    if [ ! -s "$img" ]; then
+        rm -rf "$work"
+        log "kein Vorschaubild erzeugbar: $(basename "$src")"
+        return 0
+    fi
+    local args=(-h "$MQTT_HOST" -p "$MQTT_PORT" -t "$MQTT_PREVIEW_TOPIC" -q 1 -r -f "$img")
+    if [ -n "$MQTT_USERNAME" ]; then
+        args+=(-u "$MQTT_USERNAME")
+    fi
+    if [ -n "$MQTT_PASSWORD" ]; then
+        args+=(-P "$MQTT_PASSWORD")
+    fi
+    if ! mosquitto_pub "${args[@]}" 2>/dev/null; then
+        log "Vorschaubild konnte nicht veröffentlicht werden" >&2
+    fi
+    rm -rf "$work"
+    return 0
+}
+
 mqtt_publish_topic() {
     local topic="$1" payload="$2" retain="${3:-0}"
     [ -n "$MQTT_HOST" ] || return 0
@@ -106,11 +160,11 @@ publish_discovery() {
     while IFS=$'\t' read -r topic payload; do
         [ -n "$topic" ] || continue
         mqtt_publish_topic "$topic" "$payload" 1
-    done < <(python3 - "$prefix" "$MQTT_TOPIC" "$APP_VERSION" <<'PY'
+    done < <(python3 - "$prefix" "$MQTT_TOPIC" "$MQTT_PREVIEW_TOPIC" "$APP_VERSION" <<'PY'
 import json
 import sys
 
-prefix, state_topic, version = sys.argv[1:4]
+prefix, state_topic, preview_topic, version = sys.argv[1:5]
 device = {
     "identifiers": ["print_it"],
     "name": "Print_it",
@@ -119,7 +173,7 @@ device = {
     "sw_version": version,
 }
 entities = [
-    ("print_it_druckstatus", {
+    ("sensor", "print_it_druckstatus", {
         "name": "Druckstatus",
         "object_id": "print_it_druckstatus",
         "unique_id": "print_it_druckstatus",
@@ -129,7 +183,7 @@ entities = [
         "icon": "mdi:printer",
         "device": device,
     }),
-    ("print_it_letzter_druck", {
+    ("sensor", "print_it_letzter_druck", {
         "name": "Letzter Druck",
         "object_id": "print_it_letzter_druck",
         "unique_id": "print_it_letzter_druck",
@@ -139,9 +193,18 @@ entities = [
         "icon": "mdi:file-document-outline",
         "device": device,
     }),
+    ("image", "print_it_vorschau", {
+        "name": "Vorschau",
+        "object_id": "print_it_vorschau",
+        "unique_id": "print_it_vorschau",
+        "image_topic": preview_topic,
+        "content_type": "image/jpeg",
+        "icon": "mdi:file-image-outline",
+        "device": device,
+    }),
 ]
-for object_id, config in entities:
-    topic = f"{prefix}/sensor/{object_id}/config"
+for component, object_id, config in entities:
+    topic = f"{prefix}/{component}/{object_id}/config"
     print(topic + "\t" + json.dumps(config, ensure_ascii=False, separators=(",", ":")))
 PY
 )
@@ -295,6 +358,7 @@ while true; do
         lp_out=""
         if lp_out="$(lp -d "$queue" "$file" 2>&1)"; then
             printf '%s\n' "$lp_out"
+            publish_preview "$file"
             unset 'LAST_FAILED[$name]' 2>/dev/null || true
             job_name="$(printf '%s\n' "$lp_out" | awk '/request id is /{ for (i = 1; i <= NF; i++) if ($i == "is") { print $(i + 1); exit } }')"
             target="$PRINTED_DIR/$name"

@@ -38,6 +38,7 @@ inside the inbox directory.
 | `MQTT_USERNAME` | empty | MQTT username |
 | `MQTT_PASSWORD` | empty | MQTT password |
 | `MQTT_TOPIC` | `print_it/status` | Topic for JSON status events |
+| `MQTT_PREVIEW_TOPIC` | `print_it/preview` | Topic for the retained JPEG preview of the first printed page |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | Home Assistant MQTT discovery prefix (empty disables discovery) |
 
 ## MQTT / Home Assistant notifications
@@ -70,11 +71,18 @@ Payload example:
 ```
 
 On startup Print_it also publishes retained Home Assistant MQTT Discovery configs under
-`<MQTT_DISCOVERY_PREFIX>/sensor/print_it_druckstatus/config` and
-`<MQTT_DISCOVERY_PREFIX>/sensor/print_it_letzter_druck/config`. When Home Assistant's MQTT integration
+`<MQTT_DISCOVERY_PREFIX>/sensor/print_it_druckstatus/config`,
+`<MQTT_DISCOVERY_PREFIX>/sensor/print_it_letzter_druck/config` and
+`<MQTT_DISCOVERY_PREFIX>/image/print_it_vorschau/config`. When Home Assistant's MQTT integration
 uses the default discovery prefix (`homeassistant`), the device **Print_it** appears automatically under
-MQTT devices with the sensors `Druckstatus` and `Letzter Druck` (state and attributes updated by each
-status event).
+MQTT devices with the sensors `Druckstatus` and `Letzter Druck` and the image entity `Vorschau`
+(state, attributes and preview updated by each print).
+
+For every accepted print job Print_it renders a JPEG preview of the first page (via CUPS filters +
+`pdftoppm`, with Pillow as fallback for image files) and publishes it retained to `MQTT_PREVIEW_TOPIC`
+(default `print_it/preview`). Home Assistant's `image.print_it_vorschau` entity receives the bytes
+directly over MQTT, and the bundled notification automation attaches the current preview to the
+"🖨️ Druck fertig" push notification when the image is available.
 
 A ready-to-use Home Assistant package (MQTT trigger + iPhone push via the Home Assistant companion app) is in
 [`homeassistant/print_it.yaml`](homeassistant/print_it.yaml). Replace the notify target

@@ -20,7 +20,7 @@ STATE_FILE = os.environ.get(
 STATE_DIR = os.path.dirname(STATE_FILE) or "."
 QUEUE_FILE = os.path.join(STATE_DIR, "queue")
 LABEL_FILE = os.path.join(STATE_DIR, "label")
-VERSION = os.environ.get("APP_VERSION", "1.4.0")
+VERSION = os.environ.get("APP_VERSION", "1.5.0")
 PRINTED_DIR = os.path.join(INBOX, "printed")
 
 

@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libnss-mdns \
         mosquitto-clients \
         python3 \
+        python3-pil \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^hosts:.*/hosts: files mdns4_minimal [NOTFOUND=return] dns/' /etc/nsswitch.conf
 
@@ -33,9 +34,10 @@ ENV MQTT_HOST=""
 ENV MQTT_PORT="1883"
 ENV MQTT_USERNAME=""
 ENV MQTT_TOPIC="print_it/status"
+ENV MQTT_PREVIEW_TOPIC="print_it/preview"
 ENV MQTT_DISCOVERY_PREFIX="homeassistant"
 ENV PRINTED_RETENTION_DAYS="7"
-ENV APP_VERSION="1.4.0"
+ENV APP_VERSION="1.5.0"
 
 VOLUME ["/inbox"]
 

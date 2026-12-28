@@ -8,7 +8,8 @@ automation:
     alias: Print_it Druckbenachrichtigungen
     description: >-
       Push auf Manuels iPhone für Print_it-Druckaufträge (MQTT-Topic print_it/status):
-      fertig, fehlgeschlagen oder Status unklar.
+      fertig, fehlgeschlagen oder Status unklar. Bei erfolgreichen Drucken wird die
+      Vorschau (image.print_it_vorschau) als Bild angehängt.
     mode: queued
     max: 10
     triggers:
@@ -26,10 +27,9 @@ automation:
           detail: "{{ trigger.payload_json.detail | default('') }}"
           title: "{% if event == 'printed' %}🖨️ Druck fertig{% elif event == 'failed' %}🖨️ Druck fehlgeschlagen{% else %}🖨️ Druckstatus unklar{% endif %}"
           message: "{% if event == 'printed' %}{{ filename }} wurde erfolgreich gedruckt.{% elif event == 'failed' %}{{ filename }} konnte nicht gedruckt werden.{% if detail %} Grund: {{ detail }}{% endif %}{% elif event == 'timeout' %}{{ filename }}: Der Druckauftrag ist noch nicht fertig bestätigt.{% else %}{{ filename }}: Der Druckstatus konnte nicht ermittelt werden.{% endif %}"
+          push_data: "{% set pic = state_attr('image.print_it_vorschau', 'entity_picture') %}{{ {'group': 'print_it', 'tag': 'print_it_status', 'attachment': {'url': pic, 'content-type': 'image/jpeg'}} if event == 'printed' and pic else {'group': 'print_it', 'tag': 'print_it_status'} }}"
       - action: notify.mobile_app_manuels_iphone
         data:
           title: "{{ title }}"
           message: "{{ message }}"
-          data:
-            group: print_it
-            tag: print_it_status
+          data: "{{ push_data }}"
