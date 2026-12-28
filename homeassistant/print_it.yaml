@@ -7,54 +7,29 @@ automation:
   - id: print_it_druck_benachrichtigung
     alias: Print_it Druckbenachrichtigungen
     description: >-
-      Meldet per Push aufs iPhone, wenn Print_it einen Auftrag erfolgreich gedruckt hat
-      oder der Druck fehlgeschlagen ist (MQTT-Topic print_it/status).
+      Push auf Manuels iPhone für Print_it-Druckaufträge (MQTT-Topic print_it/status):
+      fertig, fehlgeschlagen oder Status unklar.
     mode: queued
+    max: 10
     triggers:
       - trigger: mqtt
         topic: print_it/status
     conditions:
       - condition: template
         value_template: >-
-          {{ trigger.payload_json is defined and trigger.payload_json.event is defined }}
+          {{ trigger.payload_json is defined
+             and trigger.payload_json.event in ['printed', 'failed', 'timeout', 'unknown'] }}
     actions:
       - variables:
           event: "{{ trigger.payload_json.event }}"
-          filename: "{{ trigger.payload_json.filename | default('Dokument') }}"
+          filename: "{{ trigger.payload_json.filename or 'Dokument' }}"
           detail: "{{ trigger.payload_json.detail | default('') }}"
-      - choose:
-          - conditions:
-              - condition: template
-                value_template: "{{ event == 'printed' }}"
-            sequence:
-              - action: notify.mobile_app_manuels_iphone
-                data:
-                  title: "🖨️ Druck fertig"
-                  message: "{{ filename }} wurde erfolgreich gedruckt."
-                  data:
-                    group: print_it
-                    tag: print_it_status
-          - conditions:
-              - condition: template
-                value_template: "{{ event == 'failed' }}"
-            sequence:
-              - action: notify.mobile_app_manuels_iphone
-                data:
-                  title: "🖨️ Druck fehlgeschlagen"
-                  message: >-
-                    {{ filename }} konnte nicht gedruckt werden.{% if detail %} Grund: {{ detail }}{% endif %}
-                  data:
-                    group: print_it
-                    tag: print_it_status
-          - conditions:
-              - condition: template
-                value_template: "{{ event in ['timeout', 'unknown'] }}"
-            sequence:
-              - action: notify.mobile_app_manuels_iphone
-                data:
-                  title: "🖨️ Druckstatus unklar"
-                  message: >-
-                    {{ filename }}: {% if event == 'timeout' %}Druckauftrag ist noch nicht fertig bestätigt.{% else %}Druckstatus konnte nicht ermittelt werden.{% endif %}
-                  data:
-                    group: print_it
-                    tag: print_it_status
+          title: "{% if event == 'printed' %}🖨️ Druck fertig{% elif event == 'failed' %}🖨️ Druck fehlgeschlagen{% else %}🖨️ Druckstatus unklar{% endif %}"
+          message: "{% if event == 'printed' %}{{ filename }} wurde erfolgreich gedruckt.{% elif event == 'failed' %}{{ filename }} konnte nicht gedruckt werden.{% if detail %} Grund: {{ detail }}{% endif %}{% elif event == 'timeout' %}{{ filename }}: Der Druckauftrag ist noch nicht fertig bestätigt.{% else %}{{ filename }}: Der Druckstatus konnte nicht ermittelt werden.{% endif %}"
+      - action: notify.mobile_app_manuels_iphone
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+          data:
+            group: print_it
+            tag: print_it_status
