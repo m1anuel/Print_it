@@ -16,6 +16,7 @@ INBOX = os.environ.get("INBOX", "/inbox").strip() or "/inbox"
 STATE_FILE = os.environ.get(
     "PRINTER_STATE_FILE", os.path.join(INBOX, ".print_it", "printer")
 )
+VERSION = "1.1.0"
 WEBUI_PORT = int(os.environ.get("WEBUI_PORT", "8080") or 8080)
 ICON_PATH = os.environ.get(
     "ICON_PATH",
@@ -110,6 +111,7 @@ def status_dict():
         "current_uri": uri,
         "current_source": source_label(uri),
         "queue_status": queue_status(),
+        "version": VERSION,
     }
 
 
@@ -301,10 +303,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
     padding: 28px 16px 48px;
   }
   .wrap { max-width: 860px; margin: 0 auto; }
-  header { display: flex; align-items: center; gap: 16px; color: #fff; margin-bottom: 22px; }
+  header { display: flex; align-items: center; gap: 16px; color: #fff; margin-bottom: 22px; flex-wrap: wrap; }
   header img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
   header h1 { margin: 0; font-size: 28px; letter-spacing: -.02em; }
   header p { margin: 3px 0 0; opacity: .85; font-size: 14px; }
+  .version {
+    margin-left: auto; align-self: flex-start;
+    padding: 4px 11px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; letter-spacing: .03em; color: #fff;
+    background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .3);
+    white-space: nowrap;
+  }
   .card {
     background: #fff; border-radius: 20px; padding: 24px;
     box-shadow: 0 18px 50px rgba(2, 20, 40, .22); margin-bottom: 18px;
@@ -370,6 +379,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <h1>Print_it</h1>
       <p>Gefundene Drucker auswählen</p>
     </div>
+    <span class="version">v__VERSION__</span>
   </header>
 
   <section class="card">
@@ -611,9 +621,8 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         if path in ("/", "/index.html"):
-            self.send_bytes(
-                200, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8"
-            )
+            html = INDEX_HTML.replace("__VERSION__", VERSION)
+            self.send_bytes(200, html.encode("utf-8"), "text/html; charset=utf-8")
         elif path == "/icon.svg":
             try:
                 with open(ICON_PATH, "rb") as fh:
